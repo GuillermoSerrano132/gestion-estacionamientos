@@ -17,8 +17,10 @@ según los requisitos del trabajo universitario.
 
 ## Equipo y responsabilidades
 
-- Guille: arquitectura, base de datos e integración.
-- Otros tres integrantes: responsabilidades por acordar.
+- Guille: Arquitectura, base de datos común e integración de las partes.
+- Compañero 2: Propietario: liberar/bloquear estacionamiento y una funcionalidad propia.
+- Peña: Cliente: reservar/cancelar o liberar una reserva y una funcionalidad propia.
+- Compañero 4: Administrador: asignar/reasignar estacionamientos y una funcionalidad propia.
 
 ## Cómo trabajaremos
 
