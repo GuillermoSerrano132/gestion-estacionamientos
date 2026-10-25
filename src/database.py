@@ -8,6 +8,14 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "data" / "estacionamientos.sqlite3"
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY,
+    nombre TEXT NOT NULL CHECK(length(trim(nombre)) > 0),
+    nombre_usuario TEXT NOT NULL COLLATE NOCASE UNIQUE
+        CHECK(length(trim(nombre_usuario)) > 0),
+    password_hash TEXT NOT NULL CHECK(length(password_hash) > 0),
+    rol TEXT NOT NULL CHECK(rol IN ('propietario', 'cliente', 'administrador'))
+);
 CREATE TABLE IF NOT EXISTS propietarios (
     id INTEGER PRIMARY KEY,
     nombre TEXT NOT NULL CHECK(length(trim(nombre)) > 0)
@@ -81,6 +89,12 @@ def inicializar(path=DEFAULT_DB):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with conexion(path) as conn:
         conn.executescript(SCHEMA)
+        # Migración compatible con bases anteriores: conserva los propietarios
+        # sin atribuir sus espacios a una cuenta hasta vincularlos explícitamente.
+        columnas = {fila["name"] for fila in conn.execute("PRAGMA table_info(propietarios)")}
+        if "usuario_id" not in columnas:
+            conn.execute("ALTER TABLE propietarios ADD COLUMN usuario_id INTEGER REFERENCES usuarios(id)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS propietario_usuario_unico ON propietarios(usuario_id)")
         # Identidades ficticias para el selector; no son cuentas de acceso.
         conn.executemany(
             "INSERT OR IGNORE INTO propietarios(id, nombre) VALUES (?, ?)",
