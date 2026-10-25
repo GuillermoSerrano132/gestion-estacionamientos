@@ -31,11 +31,12 @@ según los requisitos del trabajo universitario.
 
 ## Estado actual
 
-Las funcionalidades del propietario están implementadas.
+Las funcionalidades del propietario están implementadas y conectadas a cuentas con registro, inicio y cierre de sesión. Cliente y administrador tienen acceso identificado; sus módulos siguen pendientes.
 
 ## TODO
 
-- [ ] Guillermo Serrano: integrar el módulo del propietario con la base de datos común y vincular cada propietario 1:1 con su usuario real, reemplazando las identidades de demostración. Esta relación es usuario–propietario; un propietario puede tener varios estacionamientos.
+- [x] Integrar cuentas con el módulo propietario: cada cuenta nueva de propietario tiene un perfil vinculado y puede registrar varios estacionamientos.
+- [ ] Coordinar la integración de cliente y administrador. Los perfiles antiguos sin cuenta se conservan; cualquier transferencia debe hacerse explícitamente tras verificar su pertenencia.
 
 ## Cómo ejecutar el proyecto
 
@@ -51,3 +52,33 @@ python -m streamlit run main.py
 
 En Windows, activar el entorno con `.venv\Scripts\activate`.
 Abrir `http://localhost:8501` en el navegador.
+
+## Acceso y pruebas
+
+Al abrir la aplicación, selecciona **Crear cuenta**, registra un propietario y
+luego inicia sesión. La contraseña debe tener entre 12 y 128 caracteres.
+La cuenta comienza sin estacionamientos. No se permite crear administradores
+mediante el registro público. Cerrar sesión limpia los formularios y resultados.
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Demo opcional: después de crear tu cuenta, detén Streamlit y ejecuta lo siguiente,
+sustituyendo `tu_usuario` por tu nombre de acceso. La contraseña se solicita sin
+mostrarla ni incluirla en el comando.
+
+```powershell
+python -m src.demo --usuario tu_usuario
+python -m streamlit run main.py
+```
+
+Inicia sesión con esa cuenta y bloquea DEMO-01 para la fecha indicada por la
+terminal de 09:00 a 11:00. Una reserva se reubica en DEMO-02 y la otra se cancela
+con devolución registrada de $2.000. Si esos espacios ya existen, el comando
+rechaza la carga sin sobrescribirlos.
+
+Los datos se guardan localmente en `data/estacionamientos.sqlite3` (o en la ruta
+indicada por `ESTACIONAMIENTOS_DB` para la app; la demo acepta `--db`). Git ignora
+los archivos SQLite. El CSV histórico se consulta por separado.
+Consulta [el modelo de cuentas](docs/usuarios.md) para el contrato de integración.

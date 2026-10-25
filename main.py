@@ -9,22 +9,24 @@ import streamlit as st
 
 from src.database import (
     DEFAULT_DB, ROOT, consultar_propietario, inicializar,
-    listar_estacionamientos, listar_propietarios,
+    listar_estacionamientos,
 )
 from src.propietario import TIPOS, ValidacionError, cambiar_disponibilidad, registrar_estacionamiento
+
+from src.acceso import requerir_usuario
 
 DB_PATH = Path(os.environ.get("ESTACIONAMIENTOS_DB", DEFAULT_DB))
 
 st.set_page_config(page_title="Gestión de estacionamientos", page_icon="🅿️", layout="wide")
 inicializar(DB_PATH)
 st.title("Gestión de estacionamientos")
+usuario = requerir_usuario(DB_PATH)
+if usuario['rol'] != 'propietario':
+    st.info(f"Tu cuenta de {usuario['rol']} está lista. Su módulo está pendiente de integración.")
+    st.stop()
+propietario_id = usuario['propietario_id']
 st.caption("Módulo del propietario")
-st.sidebar.header("Propietario")
-propietarios = listar_propietarios(DB_PATH)
-por_id = {p["id"]: p["nombre"] for p in propietarios}
-propietario_id = st.sidebar.selectbox("Propietario de demostración", por_id, format_func=por_id.get)
-st.sidebar.warning("Modo demostración: este selector no es un inicio de sesión ni protege el acceso.")
-st.sidebar.caption("SQLite local · Fechas en hora local · Bloques de 30 minutos")
+st.sidebar.caption("Fechas en hora local · Bloques de 30 minutos")
 
 with st.container():
     if mensaje := st.session_state.pop("mensaje", None):
@@ -43,7 +45,7 @@ registro, periodos, historial = st.tabs(["Registrar estacionamiento", "Liberar /
 
 with registro:
     st.subheader("Registrar un estacionamiento")
-    st.write("El registro vincula el espacio al propietario seleccionado. No habilita horarios automáticamente.")
+    st.write("El registro vincula el espacio a tu cuenta. No habilita horarios automáticamente.")
     with st.form("registro", clear_on_submit=False):
         identificador = st.text_input("Identificador", placeholder="E01", max_chars=20)
         ubicacion = st.text_input("Ubicación", placeholder="Nivel -1, sector A", max_chars=200)
