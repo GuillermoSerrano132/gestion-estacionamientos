@@ -2,7 +2,7 @@
 
 ## Estado del documento
 
-Las tres funcionalidades obligatorias provienen de la pauta de la Entrega 2. Para el módulo de Benjamin Zamora se acordaron e implementaron las dos funcionalidades del propietario, Streamlit, SQLite local, un selector de demostración sin autenticación y la contingencia con reubicación o cancelación y devolución. Las adicionales de cliente y administrador siguen siendo propuestas pendientes de acuerdo e implementación por el equipo.
+Las tres funcionalidades obligatorias provienen de la pauta de la Entrega 2. Para el módulo de Benjamin Zamora se acordaron e implementaron las dos funcionalidades del propietario, Streamlit, SQLite local, acceso mediante cuentas (integrado posteriormente) y la contingencia con reubicación o cancelación y devolución. Las adicionales de cliente y administrador siguen siendo propuestas pendientes de acuerdo e implementación por el equipo.
 
 ## Objetivo
 
@@ -82,7 +82,7 @@ Antes de integrar las otras partes, revisar con Guillermo y el equipo el siguien
 - `registrar_estacionamiento(propietario_id, identificador, ubicacion, tipo, *, path=...)`: devuelve el identificador normalizado; no habilita bloques.
 - `cambiar_disponibilidad(propietario_id, identificador, inicio, termino, accion, *, path=...)`: recibe fechas `datetime` locales y acción `liberar` o `bloquear`. Devuelve `reubicadas` (reserva y destino), `canceladas` (reserva y devolución) y `reembolso_total`.
 - Ambos rechazan operaciones inválidas mediante `ValidacionError`, sin cambios parciales. El argumento opcional `ahora` permite verificar fechas de manera determinista.
-- Tablas: `propietarios`, `estacionamientos`, `disponibilidad`, `reservas`, `historial` y `reembolsos`. El esquema completo se comparte como código en `src/database.py`, no como un archivo SQLite versionado.
+- Tablas: `usuarios`, `propietarios`, `estacionamientos`, `disponibilidad`, `reservas`, `historial` y `reembolsos`. El esquema completo se comparte como código en `src/database.py`, no como un archivo SQLite versionado.
 - `estacionamientos`: identificador único sin distinción de mayúsculas, propietario, ubicación, tipo y fecha de creación. Tipos del prototipo: Estándar y Accesible.
 - `disponibilidad`: clave `(estacionamiento_id, inicio)`, un registro por bloque de 30 minutos, con `disponible` 0 o 1. Ausencia de registro significa no habilitado. Las operaciones del propietario no modifican bloques que ya comenzaron.
 - `reservas`: cliente, estacionamiento, inicio, término, estado y monto entero en CLP. Estados compartidos actuales: `vigente`, `cancelada`, `finalizada`. Las fechas persistidas deben usar ISO local `YYYY-MM-DDTHH:MM:SS`, sin zona, y los intervalos son `[inicio, término)`.
@@ -91,7 +91,7 @@ Antes de integrar las otras partes, revisar con Guillermo y el equipo el siguien
 - Si no hay destino, cancela inmediatamente sin borrar la reserva. Registra una devolución única: total antes del inicio; proporcional a los segundos restantes si comenzó, redondeada al peso más cercano, mitades hacia arriba. No realiza pagos.
 - Bloqueo y contingencia son atómicos. `historial` conserva origen, destino, reserva, período afectado, motivo y fecha; `reembolsos` conserva reserva, fecha, monto y motivo. Una reserva cancelada no genera otra devolución al repetir un bloqueo.
 - `src/demo.py` genera datos ficticios opcionales para probar reubicación y cancelación. No implementa la funcionalidad del cliente ni reemplaza la asignación manual del administrador.
-- El selector de propietario no es autenticación ni autorización de producción. La comprobación de pertenencia evita modificar espacios ajenos al propietario seleccionado, pero cualquiera con acceso puede cambiar de identidad.
+- La interfaz exige iniciar sesión y obtiene el propietario de la cuenta autenticada. El registro público admite propietario o cliente, nunca administrador. Las operaciones existentes siguen validando la pertenencia del estacionamiento. Ver `docs/usuarios.md` para el alcance de sesiones y cuentas.
 - El CSV trasladado desde Hito Evaluativo se conserva como histórico de referencia (`1` libre, `0` ocupado); no se importa a las tablas operativas. El filtro histórico y el límite de reservas siguen pendientes de la integración del cliente.
 
 ## Reglas de la Entrega 1 que orientan el prototipo
