@@ -1,5 +1,3 @@
-
-
 # Gestión Eficiente de Estacionamientos
 
 Proyecto universitario colaborativo desarrollado en Python.
@@ -17,10 +15,10 @@ según los requisitos del trabajo universitario.
 
 ## Equipo y responsabilidades
 
-- Guille: Arquitectura, base de datos común e integración de las partes.
-- Compañero 2: Propietario: liberar/bloquear estacionamiento y una funcionalidad propia.
-- Peña: Cliente: reservar/cancelar o liberar una reserva y una funcionalidad propia.
-- Compañero 4: Administrador: asignar/reasignar estacionamientos y una funcionalidad propia.
+- Guillermo Serrano: Arquitectura, base de datos común e integración de las partes.
+- Benjamin Zamora: Propietario: liberar/bloquear estacionamiento y una funcionalidad propia.
+- Vicente Peña: Cliente: reservar/cancelar o liberar una reserva y una funcionalidad propia.
+- Nicolas Portilla: Administrador: asignar/reasignar estacionamientos y una funcionalidad propia.
 
 ## Cómo trabajaremos
 
@@ -33,5 +31,23 @@ según los requisitos del trabajo universitario.
 
 ## Estado actual
 
-Preparación del entorno colaborativo.
-Las funcionalidades todavía no están implementadas.
+Las funcionalidades del propietario están implementadas.
+
+## TODO
+
+- [ ] Guillermo Serrano: integrar el módulo del propietario con la base de datos común y vincular cada propietario 1:1 con su usuario real, reemplazando las identidades de demostración. Esta relación es usuario–propietario; un propietario puede tener varios estacionamientos.
+
+## Cómo ejecutar el proyecto
+
+Requiere Python 3.10 o superior. No necesita compilación.
+Desde la carpeta del proyecto:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m streamlit run main.py
+```
+
+En Windows, activar el entorno con `.venv\Scripts\activate`.
+Abrir `http://localhost:8501` en el navegador.
