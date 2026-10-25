@@ -2,18 +2,18 @@
 
 ## Estado del documento
 
-Propuesta inicial para revisar y acordar con el grupo. Las tres funcionalidades obligatorias provienen de la pauta de la Entrega 2. Las tres adicionales son una selección propuesta a partir de la Entrega 1; todavía no están aprobadas por el equipo ni implementadas.
+Las tres funcionalidades obligatorias provienen de la pauta de la Entrega 2. Para el módulo de Benjamin Zamora se acordaron e implementaron las dos funcionalidades del propietario, Streamlit, SQLite local, un selector de demostración sin autenticación y la contingencia con reubicación o cancelación y devolución. Las adicionales de cliente y administrador siguen siendo propuestas pendientes de acuerdo e implementación por el equipo.
 
 ## Objetivo
 
-Desarrollar en Python un prototipo funcional de Gestión Eficiente de Estacionamientos. Se propone utilizar un menú en consola y SQLite para guardar los datos entre ejecuciones. Esta elección técnica está pendiente de acuerdo del equipo.
+Desarrollar en Python un prototipo funcional de Gestión Eficiente de Estacionamientos. El módulo del propietario utiliza Streamlit como interfaz y SQLite para guardar los datos entre ejecuciones. La integración de las partes restantes debe coordinarse con el equipo.
 
 ## Seis funcionalidades
 
 | Usuario | Tipo | Funcionalidad |
 | --- | --- | --- |
 | Propietario | Obligatoria | Liberar y bloquear su estacionamiento por período. |
-| Propietario | Adicional propuesta | Registrar un estacionamiento. |
+| Propietario | Adicional implementada | Registrar un estacionamiento. |
 | Cliente | Obligatoria | Reservar y liberar anticipadamente o cancelar una reserva. |
 | Cliente | Adicional propuesta | Extender una reserva. |
 | Administrador | Obligatoria | Asignar y reasignar estacionamientos. |
@@ -69,12 +69,30 @@ Desarrollar en Python un prototipo funcional de Gestión Eficiente de Estacionam
 | Responsable | Responsabilidades |
 | --- | --- |
 | Guillermo | Arquitectura, diseño de la base de datos, acceso común a los datos e integración. |
-| Compañero por definir | Funcionalidades del propietario. |
+| Benjamin Zamora | Las dos funcionalidades del propietario y sus validaciones. |
 | Compañero por definir | Funcionalidades del cliente. |
 | Compañero por definir | Funcionalidades del administrador. |
 | Todos | Acordar reglas e interfaces, probar su parte y participar en pruebas integradas, documentación y demostración. |
 
-Antes de programar por separado, acordaremos qué datos recibe y devuelve cada operación y cómo accede a la base de datos común.
+Antes de integrar las otras partes, revisar con Guillermo y el equipo el siguiente contrato de datos y operaciones ya utilizado por el módulo del propietario.
+
+### Contrato del módulo del propietario
+
+- `src/database.py`: `inicializar(path)` crea las tablas; `conexion(path, escritura=True)` abre una transacción con claves foráneas activas, serializa las escrituras y revierte ante excepciones. La interfaz usa `data/estacionamientos.sqlite3` por defecto y acepta `ESTACIONAMIENTOS_DB`.
+- `registrar_estacionamiento(propietario_id, identificador, ubicacion, tipo, *, path=...)`: devuelve el identificador normalizado; no habilita bloques.
+- `cambiar_disponibilidad(propietario_id, identificador, inicio, termino, accion, *, path=...)`: recibe fechas `datetime` locales y acción `liberar` o `bloquear`. Devuelve `reubicadas` (reserva y destino), `canceladas` (reserva y devolución) y `reembolso_total`.
+- Ambos rechazan operaciones inválidas mediante `ValidacionError`, sin cambios parciales. El argumento opcional `ahora` permite verificar fechas de manera determinista.
+- Tablas: `propietarios`, `estacionamientos`, `disponibilidad`, `reservas`, `historial` y `reembolsos`. El esquema completo se comparte como código en `src/database.py`, no como un archivo SQLite versionado.
+- `estacionamientos`: identificador único sin distinción de mayúsculas, propietario, ubicación, tipo y fecha de creación. Tipos del prototipo: Estándar y Accesible.
+- `disponibilidad`: clave `(estacionamiento_id, inicio)`, un registro por bloque de 30 minutos, con `disponible` 0 o 1. Ausencia de registro significa no habilitado. Las operaciones del propietario no modifican bloques que ya comenzaron.
+- `reservas`: cliente, estacionamiento, inicio, término, estado y monto entero en CLP. Estados compartidos actuales: `vigente`, `cancelada`, `finalizada`. Las fechas persistidas deben usar ISO local `YYYY-MM-DDTHH:MM:SS`, sin zona, y los intervalos son `[inicio, término)`.
+- Al integrar al cliente, su operación debe validar alineación de 30 minutos, disponibilidad completa y ausencia de reservas `vigente` superpuestas dentro de la misma transacción de escritura. La escritura SQL directa no ofrece esas validaciones de negocio.
+- Un bloqueo procesa reservas vigentes superpuestas. Busca destinos del mismo tipo, ordenados por identificador, habilitados en todo el período restante y sin reservas incompatibles. Para una reserva en curso incluye el bloque actual; no exige disponibilidad pasada ni cambia su horario o monto.
+- Si no hay destino, cancela inmediatamente sin borrar la reserva. Registra una devolución única: total antes del inicio; proporcional a los segundos restantes si comenzó, redondeada al peso más cercano, mitades hacia arriba. No realiza pagos.
+- Bloqueo y contingencia son atómicos. `historial` conserva origen, destino, reserva, período afectado, motivo y fecha; `reembolsos` conserva reserva, fecha, monto y motivo. Una reserva cancelada no genera otra devolución al repetir un bloqueo.
+- `src/demo.py` genera datos ficticios opcionales para probar reubicación y cancelación. No implementa la funcionalidad del cliente ni reemplaza la asignación manual del administrador.
+- El selector de propietario no es autenticación ni autorización de producción. La comprobación de pertenencia evita modificar espacios ajenos al propietario seleccionado, pero cualquiera con acceso puede cambiar de identidad.
+- El CSV trasladado desde Hito Evaluativo se conserva como histórico de referencia (`1` libre, `0` ocupado); no se importa a las tablas operativas. El filtro histórico y el límite de reservas siguen pendientes de la integración del cliente.
 
 ## Reglas de la Entrega 1 que orientan el prototipo
 
@@ -100,12 +118,12 @@ Estos parámetros proceden de la propuesta inicial. No constituyen funcionalidad
 
 ## Acuerdos pendientes antes de implementar
 
-1. Aprobar las tres funcionalidades adicionales y asignar responsables.
-2. Confirmar consola y SQLite como herramientas del prototipo.
-3. Precisar condiciones de cancelación, liberación anticipada y cálculo de devoluciones.
-4. Definir compatibilidad entre estacionamientos y el procedimiento completo de contingencia.
+1. Aprobar las funcionalidades adicionales del cliente y administrador y confirmar responsables.
+2. Coordinar la integración de sus interfaces con Streamlit y SQLite.
+3. Precisar condiciones de cancelación y liberación anticipada solicitadas por el cliente. La devolución por bloqueo del propietario ya está definida arriba.
+4. Revisar con el equipo la compatibilidad por tipo utilizada en la contingencia y su integración con la asignación del administrador.
 5. Delimitar la aplicación del filtro histórico, el límite de cupos y las demás reglas propias.
-6. Acordar tablas, estados válidos y entradas y salidas de las operaciones compartidas.
+6. Revisar el contrato de tablas, estados y operaciones del propietario antes de integrar los otros módulos.
 
 ## Fuera del alcance inicial
 
