@@ -70,8 +70,8 @@ Desarrollar en Python un prototipo funcional de Gestión Eficiente de Estacionam
 | --- | --- |
 | Guillermo | Arquitectura, diseño de la base de datos, acceso común a los datos e integración. |
 | Benjamin Zamora | Las dos funcionalidades del propietario y sus validaciones. |
-| Compañero por definir | Funcionalidades del cliente. |
-| Compañero por definir | Funcionalidades del administrador. |
+| Vicente Peña | Funcionalidades del cliente. |
+| Nicolas Portilla | Funcionalidades del administrador. |
 | Todos | Acordar reglas e interfaces, probar su parte y participar en pruebas integradas, documentación y demostración. |
 
 Antes de integrar las otras partes, revisar con Guillermo y el equipo el siguiente contrato de datos y operaciones ya utilizado por el módulo del propietario.

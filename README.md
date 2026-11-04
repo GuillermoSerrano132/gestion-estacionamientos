@@ -33,6 +33,9 @@ según los requisitos del trabajo universitario.
 
 Las funcionalidades del propietario están implementadas y conectadas a cuentas con registro, inicio y cierre de sesión. Cliente y administrador tienen acceso identificado; sus módulos siguen pendientes.
 
+Consulta el [historial de cambios](CHANGELOG.md) para ver los avances por fecha
+y el [alcance de la entrega](docs/alcance.md) para las reglas y los acuerdos de integración.
+
 ## TODO
 
 - [x] Integrar cuentas con el módulo propietario: cada cuenta nueva de propietario tiene un perfil vinculado y puede registrar varios estacionamientos.
