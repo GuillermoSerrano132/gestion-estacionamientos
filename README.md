@@ -31,15 +31,12 @@ según los requisitos del trabajo universitario.
 
 ## Estado actual
 
-Las funcionalidades del propietario están implementadas y conectadas a cuentas con registro, inicio y cierre de sesión. Cliente y administrador tienen acceso identificado; sus módulos siguen pendientes.
+La aplicación incluye módulos por rol para propietario, cliente y administrador. El cliente dispone de solicitudes B2C particulares sin convenio y de un flujo B2B con convenio y autorización externa registrada por administración. Las solicitudes quedan pendientes de asignación hasta que administración confirma un estacionamiento elegible. La verificación de acceso al edificio es independiente de la autorización empresarial.
 
 Consulta el [historial de cambios](CHANGELOG.md) para ver los avances por fecha
 y el [alcance de la entrega](docs/alcance.md) para las reglas y los acuerdos de integración.
 
-## TODO
-
-- [x] Integrar cuentas con el módulo propietario: cada cuenta nueva de propietario tiene un perfil vinculado y puede registrar varios estacionamientos.
-- [ ] Coordinar la integración de cliente y administrador. Los perfiles antiguos sin cuenta se conservan; cualquier transferencia debe hacerse explícitamente tras verificar su pertenencia.
+Las cuentas nuevas de cliente no requieren información empresarial. El rol administrador no se puede crear desde el registro público; debe aprovisionarse por un canal interno.
 
 ## Cómo ejecutar el proyecto
 
@@ -58,28 +55,21 @@ Abrir `http://localhost:8501` en el navegador.
 
 ## Acceso y pruebas
 
-Al abrir la aplicación, selecciona **Crear cuenta**, registra un propietario y
-luego inicia sesión. La contraseña debe tener entre 12 y 128 caracteres.
-La cuenta comienza sin estacionamientos. No se permite crear administradores
-mediante el registro público. Cerrar sesión limpia los formularios y resultados.
+Al abrir la aplicación, selecciona **Crear cuenta** y registra una cuenta de propietario o cliente; después inicia sesión. La contraseña debe tener entre 12 y 128 caracteres. El propietario comienza sin estacionamientos. El cliente registra un vehículo y elige **Particular (B2C)** para solicitar sin convenio, o **Corporativa (B2B)** para usar una autorización empresarial vigente. La solicitud no garantiza ni ocupa un espacio hasta la asignación administrativa. La tarifa mostrada es provisional y no se cobran pagos.
 
-```powershell
+```bash
 python -m unittest discover -s tests -v
 ```
 
-Demo opcional: después de crear tu cuenta, detén Streamlit y ejecuta lo siguiente,
-sustituyendo `tu_usuario` por tu nombre de acceso. La contraseña se solicita sin
-mostrarla ni incluirla en el comando.
+La base local se migra de forma versionada al iniciar. Antes de operar sobre una base preexistente, conserva y verifica la copia de respaldo generada por la migración. Las pruebas usan bases temporales y no requieren modificar la base local.
+
+El fixture de demostración de Entrega 2 está aislado y solicita los identificadores de las cuentas existentes:
 
 ```powershell
-python -m src.demo --usuario tu_usuario
-python -m streamlit run main.py
+python -m src.demo_entrega2 --help
 ```
 
-Inicia sesión con esa cuenta y bloquea DEMO-01 para la fecha indicada por la
-terminal de 09:00 a 11:00. Una reserva se reubica en DEMO-02 y la otra se cancela
-con devolución registrada de $2.000. Si esos espacios ya existen, el comando
-rechaza la carga sin sobrescribirlos.
+Consulta `docs/guion_demostracion_entrega2.md` antes de cargar datos; usa una ruta SQLite de demostración distinta de la base local de trabajo.
 
 Los datos se guardan localmente en `data/estacionamientos.sqlite3` (o en la ruta
 indicada por `ESTACIONAMIENTOS_DB` para la app; la demo acepta `--db`). Git ignora

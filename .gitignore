@@ -220,9 +220,19 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Bases de datos locales y archivos auxiliares
+.DS_Store
 *.db
 *.db-*
 *.sqlite
 *.sqlite3
 *.sqlite-*
 *.sqlite3-*
+.worktrees/
+
+# Material académico original de referencia (no son entregables del equipo)
+/CASO HEI ICIF Gestion Estacionamiento.pdf
+/Primera Entrega.pdf
+/Propuesta_Entrega_2_Simplificada_Estacionamientos.pdf
+/Rubrica_Segunda_Entrega_Estacionamientos.xlsx
+/CLASE_1_HEI ICIF.pptx
+/dataset_estacionamientos.xlsx
