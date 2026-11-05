@@ -4,6 +4,7 @@ import csv
 from datetime import date, datetime, time, timedelta
 import os
 from pathlib import Path
+import uuid
 
 import streamlit as st
 
@@ -11,7 +12,13 @@ from src.database import (
     DEFAULT_DB, ROOT, consultar_propietario, inicializar,
     listar_estacionamientos,
 )
-from src.propietario import TIPOS, ValidacionError, cambiar_disponibilidad, registrar_estacionamiento
+from src.propietario import TIPOS, ValidacionError, cambiar_disponibilidad_autenticada, registrar_estacionamiento
+from src.propietario_b2b import (
+    ErrorParticipacion, configurar_participacion_corporativa,
+    listar_participacion_corporativa,
+)
+from src.ui_cliente import mostrar_cliente
+from src.ui_administrador import mostrar_administrador
 
 from src.acceso import requerir_usuario
 
@@ -21,8 +28,14 @@ st.set_page_config(page_title="Gestión de estacionamientos", page_icon="🅿️
 inicializar(DB_PATH)
 st.title("Gestión de estacionamientos")
 usuario = requerir_usuario(DB_PATH)
+assert usuario is not None
+if usuario['rol'] == 'cliente':
+    mostrar_cliente(usuario, DB_PATH)
+    st.stop()
+if usuario['rol'] == 'administrador':
+    mostrar_administrador(usuario, DB_PATH)
+    st.stop()
 if usuario['rol'] != 'propietario':
-    st.info(f"Tu cuenta de {usuario['rol']} está lista. Su módulo está pendiente de integración.")
     st.stop()
 propietario_id = usuario['propietario_id']
 st.caption("Módulo del propietario")
@@ -41,7 +54,9 @@ with st.container():
 
 espacios = listar_estacionamientos(propietario_id, DB_PATH)
 datos = consultar_propietario(propietario_id, DB_PATH)
-registro, periodos, historial = st.tabs(["Registrar estacionamiento", "Liberar / bloquear", "Historial"])
+registro, corporativo, periodos, historial = st.tabs([
+    "Registrar estacionamiento", "Participación corporativa", "Liberar / bloquear", "Historial",
+])
 
 with registro:
     st.subheader("Registrar un estacionamiento")
@@ -65,6 +80,36 @@ with registro:
     else:
         st.info("Todavía no tienes estacionamientos registrados.")
 
+with corporativo:
+    st.subheader("Participación corporativa voluntaria")
+    st.write("La adhesión no crea disponibilidad ni cancela reservas existentes. Cada horario debe liberarse por separado y la prioridad del propietario se mantiene.")
+    participaciones = listar_participacion_corporativa(usuario['id'], path=DB_PATH)
+    if participaciones:
+        st.dataframe(participaciones, hide_index=True, width="stretch")
+    if not espacios:
+        st.info("Registra un estacionamiento antes de configurar su participación.")
+    else:
+        with st.form("participacion_corporativa"):
+            espacio_b2b = st.selectbox("Estacionamiento", [e["identificador"] for e in espacios], key="b2b_espacio")
+            estado_b2b = st.selectbox("Participación", ["activa", "inactiva"], key="b2b_estado")
+            condiciones_b2b = st.text_area("Condiciones corporativas", max_chars=500)
+            guardar_b2b = st.form_submit_button("Guardar participación", type="primary")
+        if guardar_b2b:
+            firma_b2b = f"{espacio_b2b}|{estado_b2b}|{condiciones_b2b.strip()}"
+            claves_b2b = st.session_state.setdefault("participacion_idempotencia", {})
+            clave_b2b = claves_b2b.setdefault(firma_b2b, uuid.uuid4().hex)
+            try:
+                configurar_participacion_corporativa(
+                    usuario['id'], espacio_b2b, estado_b2b, condiciones_b2b,
+                    path=DB_PATH, idempotency_key=clave_b2b,
+                )
+            except ErrorParticipacion as exc:
+                st.error(str(exc))
+            else:
+                claves_b2b.pop(firma_b2b, None)
+                st.session_state.mensaje = f"Participación {estado_b2b} guardada para {espacio_b2b}."
+                st.rerun()
+
 with periodos:
     st.subheader("Liberar o bloquear un período")
     st.write("Liberar permite reservas de clientes. Bloquear reserva el período para el propietario. El término no se incluye en el período.")
@@ -74,8 +119,8 @@ with periodos:
         elegido = st.selectbox("Estacionamiento", [e["identificador"] for e in espacios])
         accion = st.radio("Operación", ["Liberar", "Bloquear"], horizontal=True)
         if accion == "Bloquear":
-            st.warning("El bloqueo intentará reubicar las reservas afectadas en espacios del mismo tipo y disponibles durante todo el tiempo restante. Si no hay alternativa, las cancelará.")
-            st.caption("Devolución: total antes del inicio; proporcional al tiempo restante si comenzó, redondeada al peso más cercano. Solo se registra: no se mueve dinero real.")
+            st.warning("El bloqueo intentará reubicar las reservas afectadas en un espacio del mismo tipo, disponible durante todo el período restante y —para reservas corporativas— con participación voluntaria activa. Si no hay alternativa, las cancelará.")
+            st.caption("En reservas corporativas se cobra solo el uso de acceso registrado, redondeado a bloques de 30 minutos, y se registra el saldo no utilizado; las reservas legadas conservan su prorrateo previo. Solo se registra: no se mueve dinero real.")
         with st.form("periodo"):
             izquierda, derecha = st.columns(2)
             manana = date.today() + timedelta(days=1)
@@ -94,13 +139,19 @@ with periodos:
                 st.error("Confirma las consecuencias del bloqueo antes de aplicarlo.")
             else:
                 try:
-                    resultado = cambiar_disponibilidad(
-                        propietario_id, elegido, datetime.combine(fecha_inicio, hora_inicio),
-                        datetime.combine(fecha_termino, hora_termino), accion.lower(), path=DB_PATH,
+                    inicio_periodo = datetime.combine(fecha_inicio, hora_inicio)
+                    termino_periodo = datetime.combine(fecha_termino, hora_termino)
+                    firma = f"{elegido}|{inicio_periodo.isoformat()}|{termino_periodo.isoformat()}|{accion.lower()}"
+                    claves = st.session_state.setdefault("periodo_idempotencia", {})
+                    clave = claves.setdefault(firma, uuid.uuid4().hex)
+                    resultado = cambiar_disponibilidad_autenticada(
+                        usuario['id'], elegido, inicio_periodo,
+                        termino_periodo, accion.lower(), path=DB_PATH, idempotency_key=clave,
                     )
                 except ValidacionError as exc:
                     st.error(str(exc))
                 else:
+                    claves.pop(firma, None)
                     st.session_state.mensaje = f"Período actualizado: {accion.lower()} {elegido}."
                     st.session_state.resultado = resultado
                     st.rerun()
