@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -79,7 +80,7 @@ class MigracionCorporativaTest(unittest.TestCase):
         inicializar(self.db)
         backups=list(self.db.parent.glob(self.db.stem+'.pre-migration-1'+self.db.suffix))
         self.assertTrue(backups)
-        with sqlite3.connect(backups[0]) as c:
+        with closing(sqlite3.connect(backups[0])) as c:
             self.assertEqual(c.execute('SELECT value FROM sentinel').fetchone()[0], 'old')
             self.assertEqual(c.execute('SELECT id FROM reservas WHERE id=7').fetchone()[0], 7)
         with conexion(self.db) as c:
@@ -91,7 +92,7 @@ class MigracionCorporativaTest(unittest.TestCase):
 
     def test_migration_preserves_an_existing_owner_name_at_seed_id(self):
         legacy_name = 'Benjamin Zamora'
-        with sqlite3.connect(self.db) as conn:
+        with closing(sqlite3.connect(self.db)) as conn, conn:
             conn.executescript(database.SCHEMA)
             conn.execute("INSERT INTO propietarios(id,nombre) VALUES(1,?)", (legacy_name,))
         inicializar(self.db)
@@ -105,11 +106,11 @@ class MigracionCorporativaTest(unittest.TestCase):
         with patch.object(database, 'CORPORATE_DDL', database.CORPORATE_DDL + ('CREATE TABLE broken (',)):
             with self.assertRaises(sqlite3.Error):
                 inicializar(self.db)
-        with sqlite3.connect(self.db) as c:
+        with closing(sqlite3.connect(self.db)) as c:
             self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE name='empresas'").fetchone())
 
     def test_version_marcada_con_esquema_incompleto_se_respalda_y_no_se_acepta(self):
-        with sqlite3.connect(self.db) as c:
+        with closing(sqlite3.connect(self.db)) as c, c:
             c.executescript(database.SCHEMA)
             c.execute('CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
             c.execute("INSERT INTO schema_migrations VALUES(1,'2030-01-01T00:00:00')")
@@ -119,7 +120,7 @@ class MigracionCorporativaTest(unittest.TestCase):
             inicializar(self.db)
         backup = self.db.with_name(self.db.stem + '.pre-migration-1' + self.db.suffix)
         self.assertTrue(backup.exists())
-        with sqlite3.connect(backup) as c:
+        with closing(sqlite3.connect(backup)) as c:
             self.assertEqual(c.execute('SELECT nombre FROM empresas').fetchone()[0], 'Legacy partial')
 
 

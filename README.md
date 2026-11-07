@@ -51,6 +51,27 @@ python -m streamlit run main.py
 ```
 
 En Windows, activar el entorno con `.venv\Scripts\activate`.
+
+Para una instalación independiente en Windows con PowerShell, se puede usar
+un entorno local separado. Estos comandos no requieren activar scripts ni
+cambiar la política de ejecución de PowerShell:
+
+```powershell
+py -3.13 -m venv .venv-windows
+.\.venv-windows\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv-windows\Scripts\python.exe -m streamlit run main.py
+```
+
+Para ejecutar las pruebas con ese mismo entorno:
+
+```powershell
+.\.venv-windows\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Si se utiliza un editor, seleccionar `.venv-windows\Scripts\python.exe` como
+intérprete del proyecto en Windows. Cada integrante debe crear su entorno
+en su propio equipo; los entornos virtuales no se comparten mediante Git.
+
 Abrir `http://localhost:8501` en el navegador.
 
 ## Acceso y pruebas
