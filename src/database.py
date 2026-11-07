@@ -1,6 +1,6 @@
 """Persistencia local compartida. Fechas ISO sin zona: hora local del prototipo."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
 from datetime import datetime
@@ -165,18 +165,14 @@ def inicializar(path=DEFAULT_DB):
     path.parent.mkdir(parents=True, exist_ok=True)
     needs_migration = path.exists() and path.stat().st_size > 0
     if needs_migration:
-        with sqlite3.connect(path) as probe:
+        with closing(sqlite3.connect(path)) as probe:
             probe.row_factory = sqlite3.Row
             applied = _migracion_corporativa_aplicada(probe)
         if not applied:
             backup = path.with_name(f'{path.stem}.pre-migration-1{path.suffix}')
             if not backup.exists():
-                src = sqlite3.connect(path)
-                dst = sqlite3.connect(backup)
-                try:
+                with closing(sqlite3.connect(path)) as src, closing(sqlite3.connect(backup)) as dst:
                     src.backup(dst)
-                finally:
-                    dst.close(); src.close()
     with conexion(path, escritura=True) as conn:
         # Existing owner schema is preserved; each DDL executes inside this transaction.
         for statement in SCHEMA.split(';'):
