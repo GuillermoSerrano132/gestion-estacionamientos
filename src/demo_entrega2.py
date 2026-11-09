@@ -1,12 +1,13 @@
-"""Carga datos B2B ficticios y aislados para demostración académica."""
+"""Carga datos B2C/B2B ficticios y aislados para demostración académica."""
 
 import argparse
 from datetime import datetime, time, timedelta
 from getpass import getpass
 import json
+import os
 from pathlib import Path
 
-from src.database import conexion, inicializar
+from src.database import DEFAULT_DB, conexion, inicializar
 from src.usuarios import crear_usuario
 
 DEFAULT_DEMO_DB = Path(__file__).resolve().parents[1] / "data" / "demo_entrega2.sqlite3"
@@ -18,7 +19,7 @@ class DemoDataError(ValueError):
 
 def cargar_demo_entrega2(path=DEFAULT_DEMO_DB, *, admin_user_id, client_user_id,
                          owner_user_id, ahora=None):
-    """Crea una demo B2B ficticia; no asigna espacios ni registra pagos.
+    """Crea una demo B2C/B2B ficticia; no registra pagos.
 
     Requiere cuentas existentes de los tres roles. Si detecta alguno de los
     identificadores reservados para la demo, aborta sin cambiar el dataset.
@@ -57,8 +58,8 @@ def cargar_demo_entrega2(path=DEFAULT_DEMO_DB, *, admin_user_id, client_user_id,
         collision = conn.execute(
             """SELECT
                  EXISTS(SELECT 1 FROM empresas WHERE nombre='Empresa Demo Entrega 2') OR
-                 EXISTS(SELECT 1 FROM estacionamientos WHERE identificador IN ('DEMO-B2B-01','DEMO-B2B-02')) OR
-                 EXISTS(SELECT 1 FROM vehiculos WHERE patente='DEMO123') AS found""",
+                 EXISTS(SELECT 1 FROM estacionamientos WHERE identificador IN ('DEMO-B2B-01','DEMO-B2B-02','DEMO-B2C-01')) OR
+                 EXISTS(SELECT 1 FROM vehiculos WHERE patente IN ('DEMO123','DEMO456','DEMOP01')) AS found""",
         ).fetchone()["found"]
         if collision:
             raise DemoDataError("Ya existen identificadores DEMO-B2B. No se modificaron los datos.")
@@ -126,6 +127,33 @@ def cargar_demo_entrega2(path=DEFAULT_DEMO_DB, *, admin_user_id, client_user_id,
                     (station_id, block_start_s, block_end_s, now_s, owner_user_id, "demo-entrega-2"),
                 )
 
+        # Espacio particular independiente: el cliente crea su solicitud B2C en vivo.
+        conn.execute(
+            """INSERT INTO estacionamientos
+               (identificador,propietario_id,ubicacion,tipo,creado_en)
+               VALUES('DEMO-B2C-01',?,'Sector particular','Estándar',?)""",
+            (owner_profile_id, now_s),
+        )
+        conn.execute(
+            """INSERT INTO vehiculos(cliente_usuario_id,patente,estado,creado_en)
+               VALUES(?,'DEMOP01','activo',?)""", (client_user_id, now_s),
+        )
+        particular_start = datetime.combine(now.date() + timedelta(days=1), time(14))
+        for block_index in range(2):
+            block_start = particular_start + timedelta(minutes=30 * block_index)
+            block_end = block_start + timedelta(minutes=30)
+            conn.execute(
+                "INSERT INTO disponibilidad(estacionamiento_id,inicio,disponible) VALUES('DEMO-B2C-01',?,1)",
+                (block_start.isoformat(timespec="seconds"),),
+            )
+            conn.execute(
+                """INSERT INTO eventos_oferta
+                   (estacionamiento_id,inicio,termino,ofrecido,registrado_en,actor_usuario_id,origen_operacion)
+                   VALUES('DEMO-B2C-01',?,?,1,?,?,'demo-entrega-2')""",
+                (block_start.isoformat(timespec="seconds"), block_end.isoformat(timespec="seconds"),
+                 now_s, owner_user_id),
+            )
+
         tariff = {
             "estado": "provisional_pendiente_verificacion",
             "monto_bloque": 1000,
@@ -136,12 +164,35 @@ def cargar_demo_entrega2(path=DEFAULT_DEMO_DB, *, admin_user_id, client_user_id,
         }
         request_ids = []
         for sequence in (1, 2):
+            request_driver_id = driver_id
+            request_vehicle_id = vehicle_id
+            request_authorization_id = authorization_id
+            if sequence == 2:
+                request_driver_id = conn.execute(
+                    """INSERT INTO conductores(cliente_usuario_id,nombre,estado,creado_en)
+                       VALUES(?,'Conductora Demo B','activo',?)""",
+                    (client_user_id, now_s),
+                ).lastrowid
+                request_vehicle_id = conn.execute(
+                    """INSERT INTO vehiculos(cliente_usuario_id,patente,estado,creado_en)
+                       VALUES(?,'DEMO456','activo',?)""",
+                    (client_user_id, now_s),
+                ).lastrowid
+                request_authorization_id = conn.execute(
+                    """INSERT INTO autorizaciones_empresa
+                       (convenio_id,conductor_id,vehiculo_id,estado,referencia_externa,
+                        registrado_por,valido_desde,valido_hasta,creado_en,actualizado_en)
+                       VALUES(?,?,?,'active','DEMO-EXT-002',?,?,?,?,?)""",
+                    (agreement_id, request_driver_id, request_vehicle_id, admin_user_id,
+                     auth_start.isoformat(timespec="seconds"), agreement_end.isoformat(timespec="seconds"),
+                     now_s, now_s),
+                ).lastrowid
             request_id = conn.execute(
                 """INSERT INTO solicitudes_reserva
                    (cliente_usuario_id,convenio_id,conductor_id,vehiculo_id,autorizacion_id,
                     inicio,termino,estado,monto,tarifa_bloque,creada_en,actualizada_en)
                    VALUES(?,?,?,?,?,?,?,'pending_assignment',2000,?,?,?)""",
-                (client_user_id, agreement_id, driver_id, vehicle_id, authorization_id,
+                (client_user_id, agreement_id, request_driver_id, request_vehicle_id, request_authorization_id,
                  start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds"),
                  json.dumps(tariff, ensure_ascii=False, sort_keys=True), now_s, now_s),
             ).lastrowid
@@ -203,6 +254,7 @@ def cargar_demo_entrega2(path=DEFAULT_DEMO_DB, *, admin_user_id, client_user_id,
             "solicitud_ids": request_ids,
             "solicitudes": len(request_ids),
             "estacionamientos": list(station_ids),
+            "estacionamiento_particular": "DEMO-B2C-01",
             "reserva_acceso_id": access_reservation_id,
             "periodo_acceso_inicio": access_start.isoformat(timespec="seconds"),
             "periodo_acceso_termino": access_end.isoformat(timespec="seconds"),
@@ -238,12 +290,21 @@ def main():
     )
     args = parser.parse_args()
     path = args.db.expanduser().resolve()
+    if path == DEFAULT_DB.resolve():
+        parser.exit(1, "La demo exige una base nueva distinta de la operativa. Elige una ruta inexistente; no se modificaron datos.\n")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+    except FileExistsError:
+        parser.exit(1, "La demo exige una base nueva distinta de la operativa. Elige una ruta inexistente; no se modificaron datos.\n")
+    else:
+        os.close(descriptor)
     inicializar(path)
     with conexion(path) as conn:
         occupied = conn.execute(
             """SELECT EXISTS(SELECT 1 FROM empresas WHERE nombre='Empresa Demo Entrega 2')
                OR EXISTS(SELECT 1 FROM estacionamientos
-                         WHERE identificador IN ('DEMO-B2B-01','DEMO-B2B-02'))""",
+                         WHERE identificador IN ('DEMO-B2B-01','DEMO-B2B-02','DEMO-B2C-01'))""",
         ).fetchone()[0]
     if occupied:
         parser.exit(1, "La base ya contiene datos DEMO-B2B. Elige otra base; no se modificó el dataset.\n")

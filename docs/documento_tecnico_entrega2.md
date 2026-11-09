@@ -1,34 +1,36 @@
 # Documento técnico — Entrega 2
 
 Proyecto: Gestión eficiente de estacionamientos residenciales con reservas particulares B2C y convenios B2B
-Versión: 5 de noviembre de 2026
+Versión académica: rama `entrega2-academica`
+
+Versión para evaluación: `docs/documento_tecnico_entrega2.pdf` (máximo cuatro páginas). Esta fuente describe el mismo sistema.
 
 ## 1. Alcance y arquitectura
 
 El prototipo conserva estacionamientos de propiedad individual en un edificio residencial. Ofrece reservas particulares B2C sin convenio y reservas corporativas B2B mediante convenios temporales. Para B2B, la empresa confirma conductor y vehículo por un canal externo; el administrador registra esa confirmación. La administración del edificio valida el acceso por separado. No hay cuentas de empresa, pagos reales, sensores ni control de barreras físicas.
 
-La aplicación está desarrollada en Python y Streamlit. `main.py` aplica control de acceso por rol. La lógica del dominio está separada en `src/propietario.py`, `src/propietario_b2b.py`, `src/cliente.py`, `src/administrador_convenios.py`, `src/administrador_reservas.py` y `src/administrador_particular.py`. La persistencia e inicialización versionada están en `src/database.py`; `src/equidad.py` calcula el orden determinista de candidatos compartido por asignaciones B2C/B2B. Las interfaces están en `src/ui_cliente.py`, `src/ui_cliente_particular.py` y `src/ui_administrador.py`.
+La aplicación usa Python y Streamlit. `main.py` aplica acceso por rol. Las operaciones de dominio son funciones modulares en `src/propietario.py`, `src/propietario_b2b.py`, `src/cliente.py`, `src/administrador_convenios.py`, `src/administrador_reservas.py` y `src/administrador_particular.py`; no existe una jerarquía de clases de dominio obligatoria. `src/database.py` implementa conexión y migraciones SQLite, y `src/equidad.py` ordena candidatos para asignación B2C/B2B. La UI activa está en `src/ui_propietario.py`, `src/ui_cliente_piloto.py` + `src/pages_cliente/` y `src/ui_administrador.py`. Las interfaces legadas `src/ui_cliente.py` y `src/ui_cliente_particular.py` se conservan por compatibilidad, pero no son el flujo principal de `main.py`.
 
 ## 2. Seis funcionalidades
 
 | Rol | Obligatoria | Propia de la especialización |
 |---|---|---|
-| Propietario | Liberar y bloquear bloques de 30 minutos. El bloqueo tiene prioridad y, ante reservas afectadas, intenta reubicar o cancela dejando trazabilidad. | Activar/desactivar voluntariamente la participación B2B y definir condiciones por estacionamiento. La adhesión no libera horarios ni desplaza reservas. |
-| Cliente | Solicitar reserva y cancelar una solicitud o liberar una reserva confirmada. Una solicitud no ocupa estacionamiento hasta ser asignada. | Administrar sus conductores y vehículos; solicitar y consultar la autorización externa asociada al convenio. El cliente no puede aprobarse a sí mismo. |
-| Administrador | Asignar solicitudes y reasignar reservas corporativas a otro estacionamiento elegible, conservando período, precio y rastro de origen/destino. | Crear y gestionar empresas y convenios, vigencia, cupo concurrente y condiciones. Suspender un convenio bloquea nuevas solicitudes; no borra reservas existentes. |
+| Propietario | Liberar y bloquear bloques de 30 minutos; ante reserva afectada, intenta reubicar o cancela con historial. | Registrar estacionamiento propio con identificador único, ubicación y tipo; el alta no libera horas. |
+| Cliente | Solicitar reserva particular, cancelar solicitud o reserva confirmada; la solicitud no ocupa plaza hasta asignarse. | Registrar y modificar conductores y vehículos de su cuenta; el vehículo activo se exige para solicitar. |
+| Administrador | Asignar solicitudes particulares y corporativas; reasignar reservas corporativas por contingencia, conservando período y trazabilidad. | Validar manualmente el acceso particular o corporativo contra reserva vigente, horario e identidad/patente; registrar admisión o denegación. |
 
-En B2B la autorización externa registrada debe estar activa, referenciada y cubrir conductor, vehículo y período. La validación de acceso es una segunda decisión: exige reserva vigente, asignación aplicable y coincidencia de identidad/vehículo. Para B2C se comprueban la reserva vigente y la patente del vehículo registrado. El sistema registra admisión o rechazo manual; no acciona una barrera.
+Las tres funciones propias anteriores modifican datos o registran una decisión. Son elecciones plausibles a partir de los ejemplos de la pauta de Entrega 1 (registro del propietario, identificación del cliente y administración de acceso), NO equivalencias certificadas con el informe del equipo, que no está disponible en este repositorio. La reasignación administrativa implementada es corporativa; la recuperación de una reserva particular por bloqueo la ejecuta el servicio del propietario, no una pantalla administrativa de reasignación B2C.
 
-En B2C el cliente registra un vehículo y solicita un intervalo sin convenio ni autorización empresarial. Administración asigna el espacio disponible por el mismo ranking; el acceso se valida manualmente contra la reserva y patente. En B2B se exigen convenio vigente y autorización externa activa para conductor y vehículo.
+En B2C se solicita sin convenio y se asigna por el mismo ranking. B2B es una ampliación diferenciadora, no una funcionalidad acreditada por el informe original: propietario activa participación voluntaria; cliente solicita autorización de conductor/vehículo y reserva por convenio; administración gestiona empresas, convenios, cupo, estados y confirmación externa. La autorización activa, referenciada y vigente se exige al asignar B2B. El acceso del edificio es otra decisión manual: no acciona una barrera.
 
 ## 3. Reglas de negocio y contingencias
 
 - Los períodos usan hora local sin zona, intervalos semiabiertos `[inicio, término)` y bloques completos de 30 minutos.
 - B2B requiere adhesión corporativa activa; B2C no. Ambas modalidades exigen disponibilidad liberada durante todo el período y ausencia de reservas superpuestas.
-- El propietario conserva prioridad absoluta: bloquear retira disponibilidad. Las reservas B2B se intentan mover sólo a otro espacio corporativo voluntario y compatible; sin alternativa, la operación existente registra cancelación y devolución contable, sin mover dinero real.
+- El propietario conserva prioridad: bloquear retira disponibilidad. La contingencia busca destino compatible y, en B2B, participante; sin alternativa cancela. La devolución contable del flujo legado no se extrapola a cancelación B2C, cuya liquidación queda pendiente de verificación. No hay movimiento real de dinero.
 - La equidad considera utilización relativa por propietario en ventana móvil de 30 días, utilizando segmentos históricos de asignación y oferta registrada; períodos de observación insuficiente usan un orden determinista de minutos observables, antigüedad de asignación e identificador.
 - El cupo configurado en cada convenio limita reservas concurrentes de ese convenio. No se activa como regla general del edificio el parámetro 28 ni el umbral histórico 75 %.
-- Se conserva la tarifa de referencia de $1.000 por bloque y el reparto 65/15/20 sólo como estimación provisional no cobrable y no confirmada. No se procesan pagos. La liquidación de cancelaciones del cliente queda pendiente de cotejar con el informe original.
+- Tarifa de referencia $1.000/bloque y reparto 65/15/20 son estimaciones no cobrables, no confirmadas por el informe original; no hay pagos. La liquidación de cancelaciones del cliente queda pendiente de cotejo.
 - La empresa contratante es responsable comercial de sus reservas. El prototipo no presume acuerdos de pago distintos.
 
 ## 4. Datos, persistencia y seguridad
@@ -41,8 +43,8 @@ Las claves idempotentes repiten el resultado previo ante el mismo actor, operaci
 
 ## 5. Verificación y preparación para demo
 
-La suite `unittest` cubre servicios, migraciones, UI Streamlit, operaciones inválidas, aislamiento por rol, idempotencia, auditoría y persistencia tras reabrir la base. Incluye pruebas de capacidad con 22 solicitudes/28 espacios y 35 solicitudes/28 espacios; las cifras son escenarios de prueba, no límites de negocio. El fixture `src/demo_entrega2.py` crea datos ficticios en una base aislada, con dos solicitudes pendientes, dos estacionamientos voluntariamente ofrecidos y una reserva vigente para demostrar validación de acceso. Rechaza identidades de rol incorrecto y aborta si detecta identificadores de demo existentes.
+La suite `unittest` cubre servicios, migraciones, AppTest de los tres roles, permisos, contingencias, no solapamiento, idempotencia, auditoría y reapertura de SQLite. Los casos 22/28 y 35/28 prueban escenarios, no un límite global. `src/demo_entrega2.py` prepara tres espacios en base aislada: dos B2B con solicitudes pendientes y una reserva vigente para acceso, y uno B2C con vehículo para solicitar y asignar en vivo. La CLI exige un archivo nuevo mediante creación exclusiva; el cargador rechaza roles incorrectos e identificadores ya usados. Ver guion para seis operaciones y una invalidez.
 
-## 6. Decisiones todavía pendientes
+## 6. Relación con Entrega 1 y límites de evidencia
 
-No se encontró el informe real de la primera entrega; `Primera Entrega.pdf` es la pauta. Antes de consolidar compromisos, el equipo debe cotejar con el informe: tarifa, reparto, reglas económicas de cancelación, significado de 28 y 75 %, equivalencia académica de las funcionalidades propias B2B con lo presentado en la primera entrega, y reglas de llegada/tolerancia/retención de datos. La tarifa, el reparto y la liquidación se mantienen expresamente provisionales; el sistema no realiza pagos.
+`Primera Entrega.pdf` sí está disponible localmente, pero contiene instrucciones, no el informe final/maqueta del equipo. La pauta pide prioridad del propietario, mecanismo de oferta, datos históricos y funciones por actor; no acredita cuáles tres funciones propias eligió el grupo. `Propuesta_Entrega_2_Simplificada_Estacionamientos.pdf` y la rúbrica confirman las seis operaciones y RN01–RN05. Se debe cotejar el informe original antes de afirmar equivalencia académica, tarifa, reparto, política 75 %, capacidad 28 o reglas económicas de cancelación. El CSV histórico no determina disponibilidad operativa. El B2B es una ampliación posterior y no reemplaza el recorrido particular evaluable.

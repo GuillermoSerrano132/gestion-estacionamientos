@@ -1,60 +1,45 @@
-# Cuentas e integración
+# Cuentas, roles e integración
 
-## Uso
+La aplicación es un prototipo académico local con tres roles: propietario, cliente y administrador. `main.py` valida el rol y delega en las interfaces activas: cliente (`src/ui_cliente_piloto.py` y `src/pages_cliente/`), administrador (`src/ui_administrador.py`) y propietario (`src/ui_propietario.py`). `src/ui_cliente.py` y `src/ui_cliente_particular.py` son interfaces anteriores conservadas, no las rutas del cliente en el menú actual.
 
-La pantalla exige iniciar sesión. Desde **Crear cuenta** se puede registrar un
-propietario o cliente. La creación de administradores queda reservada a una
-operación interna de confianza; no se ofrece en el formulario público.
-Cada cuenta de propietario recibe un perfil propio y comienza sin espacios.
-Los perfiles y datos demo anteriores se conservan sin asignarlos automáticamente.
+## Acceso y cuentas
 
-El propietario autenticado puede registrar espacios y gestionar disponibilidad.
-Cliente y administrador ven una pantalla de módulo pendiente y no tienen acceso
-a las pantallas del propietario. Cerrar sesión limpia los formularios, mensajes
-y resultados. Cada ejecución de la pantalla reconsulta la identidad y su rol.
+- Desde registro público se crean cuentas de propietario o cliente; no se puede registrar públicamente un administrador.
+- El aprovisionamiento interno `crear_usuario(...)` también permite crear usuarios administrador y solo debe invocarlo código de confianza o fixtures de prueba. No es una operación pública de la app.
+- `registrar_cuenta(...)` permite únicamente propietario/cliente y crea identidad y perfil de propietario en una transacción.
+- El nombre de usuario se normaliza a minúsculas, sin espacios en extremos; acepta 3–40 caracteres ASCII alfanuméricos, punto, guion y guion bajo.
+- Contraseñas de 12–128 caracteres se guardan como PBKDF2-HMAC-SHA256 con 600.000 iteraciones y sal aleatoria de 16 bytes por cuenta. No se guardan contraseñas en texto plano.
+- `autenticar(...)` devuelve identidad/rol sin hash. `obtener_usuario(...)` revalida el rol y el perfil vinculado al consultar la sesión.
+- El propietario recién creado no recibe automáticamente espacios de otra cuenta. Un perfil de propietario sin vínculo de usuario no da acceso autenticado.
 
-## Contrato
+## Funciones habilitadas por rol
 
-- `crear_usuario(nombre, nombre_usuario, password, rol='propietario', path=...)`:
-  aprovisionamiento interno de confianza; devuelve ID. Requiere base inicializada.
-- `registrar_cuenta(...)`: registro público, solo propietario o cliente.
-- El nombre de acceso se normaliza a minúsculas, sin espacios en los extremos,
-  y admite de 3 a 40 caracteres ASCII: letras, números, punto, guion y guion bajo.
-- La contraseña admite entre 12 y 128 caracteres, sin recortarla. Se guarda
-  PBKDF2-HMAC-SHA256 con 600.000 iteraciones y sal aleatoria de 16 bytes por cuenta.
-- Cuenta y perfil propietario se crean en una sola transacción. No se reclaman
-  perfiles antiguos ni se atribuyen sus estacionamientos al usuario nuevo.
-- `autenticar(nombre_usuario, password, path=...)` devuelve `id`, `nombre`,
-  `nombre_usuario`, `rol` y `propietario_id`, o `None` si falla. Nunca devuelve hash.
-- `obtener_usuario(usuario_id, path=...)` reconsulta la identidad para la sesión.
-  Un propietario sin perfil no puede acceder. Los demás roles no reciben perfil.
-- `src/acceso.py` implementa las pantallas; `main.py` obtiene el propietario desde
-  la identidad de sesión y conserva las operaciones de `src/propietario.py`.
+### Propietario
 
-## Persistencia y alcance
+Registra sus estacionamientos, decide participación voluntaria B2B por espacio y gestiona períodos liberados/bloqueados. La interfaz consulta solo los espacios ligados al perfil autenticado. Una operación de bloqueo verifica reservas vigentes y sigue contingencia implementada de reubicación o cancelación/devolución contable; la interfaz advierte que no procesa pagos.
 
-La base predeterminada es `data/estacionamientos.sqlite3`, dentro del proyecto.
-Allí se guardan cuentas, huellas de contraseñas, propietarios, estacionamientos,
-disponibilidad, reservas, historial y reembolsos. La aplicación admite otra ruta
-mediante `ESTACIONAMIENTOS_DB`; la demo permite `--db`. Los SQLite se ignoran en Git.
-El CSV histórico permanece separado y no habilita horarios actuales.
+### Cliente
 
-La sesión guarda solamente el ID de cuenta como identidad en `st.session_state`,
-en memoria del servidor para esa sesión de Streamlit. No se implementa recordar
-sesión mediante cookies. Al recargar la conexión puede ser necesario volver a
-entrar; las cuentas y operaciones guardadas permanecen en SQLite.
+Selecciona B2C particular (sin convenio) o B2B corporativo. Administra sus propios vehículos y conductores, solicita y consulta autorizaciones externas B2B, solicita/cancela solicitudes pendientes y libera/cancela reservas confirmadas conforme a las reglas implementadas. La solicitud permanece pendiente hasta asignación administrativa; no se afirma que esté confirmada ni que exista cobro.
 
-Se mantiene un solo rol por cuenta. Las identidades demo de compatibilidad siguen
-en la base, pero no son cuentas y no pueden seleccionarse desde la pantalla.
-El campo `reservas.cliente` aún es texto, pendiente de integración del cliente.
-La limitación de intentos es por sesión (5 fallos, pausa de 30 segundos), no una
-protección global contra intentos automatizados. Este es un prototipo local:
-no incluye recuperación de contraseña, verificación de identidad de propietarios
-ni administración de cuentas desde la interfaz. Las funciones internas que reciben
-IDs son para uso del código de confianza, no son endpoints públicos autorizados.
+Si no tiene vehículo, el paso 2 de “Reservar” permite agregar una patente sin salir del asistente. Alternativamente, “Vehículos y conductores” permite registrar/actualizar ambos activos. El vehículo pertenece a la cuenta y registrarlo no cambia una solicitud particular a B2B.
+
+### Administrador
+
+Gestiona empresas y convenios; vigencia, cupos, condiciones y estados; registra evidencia/referencia de autorización empresarial recibida fuera del sistema; asigna solicitudes B2C/B2B, reasigna reservas corporativas y registra validaciones manuales de acceso. Los servicios vuelven a validar el rol, convenio, autorización, disponibilidad, cupo y conflicto: ocultar controles en Streamlit no es la frontera de autorización.
+
+## Seguridad y alcance
+
+Las operaciones mutadoras principales validan identidad/rol dentro de los servicios y persisten cambios con transacciones. El administrador es aprovisionado por un canal interno; la selección de rol de registro público no permite elevar permisos. La confirmación empresarial es un registro de una confirmación externa, no una decisión de la empresa dentro de la app ni una integración automática.
+
+La sesión mantiene el ID de cuenta en `st.session_state`; la base SQLite guarda las cuentas y operaciones, pero el prototipo no implementa cookies de sesión persistente, recuperación de contraseña ni protección global contra intentos automatizados. Es una aplicación local de demostración, no un despliegue de producción ni una protección frente al acceso directo al archivo SQLite.
+
+La base predeterminada es `data/estacionamientos.sqlite3`; `ESTACIONAMIENTOS_DB` permite usar otra ruta. La CLI de demo exige una ruta `--db` inexistente, distinta de la base predeterminada, y no modifica archivos SQLite preexistentes. El CSV histórico está separado de la disponibilidad operativa actual.
 
 ## Pruebas
 
-`python -m unittest discover -s tests -v` usa bases temporales. Incluye flujos de
-Streamlit mediante AppTest: registro, acceso, aislamiento entre cuentas, cierre
-de sesión, cambios de rol, bloqueo y contingencia con la demo autenticada.
+Ejecutar desde la raíz:
+
+    .venv/bin/python -m unittest discover -s tests -v
+
+`tests/test_acceso.py` ejercita registro, inicio/cierre de sesión, aislamiento por cuenta, separación de roles y operaciones UI; pruebas de servicios verifican permisos y persistencia de los flujos B2B/B2C. Las bases de prueba son temporales.

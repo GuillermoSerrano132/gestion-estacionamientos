@@ -23,7 +23,14 @@ def mostrar_cliente_particular(usuario, path):
     st.write("Reserva sin convenio empresarial. La solicitud queda pendiente hasta que administración asigne un espacio disponible.")
     vehicles = [row for row in listar_vehiculos(actor, path=path) if row["estado"] == "activo"]
     if not vehicles:
-        st.info("Registra primero un vehículo activo en la pestaña Conductores y vehículos.")
+        st.info("Para reservar en B2C necesitas un vehículo activo. La gestión está disponible en el modo corporativo de esta misma cuenta.")
+        st.button(
+            "Ir a Conductores y vehículos",
+            key="b2c_ir_a_vehiculos",
+            on_click=lambda: st.session_state.__setitem__(
+                "cliente_modalidad_reserva", "Corporativa (B2B)"
+            ),
+        )
     else:
         by_id = {row["id"]: row for row in vehicles}
         with st.form("cliente_b2c_solicitar"):
