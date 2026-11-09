@@ -55,7 +55,7 @@ Abrir `http://localhost:8501` en el navegador.
 
 ## Acceso y pruebas
 
-Al abrir la aplicación, selecciona **Crear cuenta** y registra una cuenta de propietario o cliente; después inicia sesión. La contraseña debe tener entre 12 y 128 caracteres. El propietario comienza sin estacionamientos. El cliente registra un vehículo y elige **Particular (B2C)** para solicitar sin convenio, o **Corporativa (B2B)** para usar una autorización empresarial vigente. La solicitud no garantiza ni ocupa un espacio hasta la asignación administrativa. La tarifa mostrada es provisional y no se cobran pagos.
+Al abrir la aplicación, selecciona **Crear cuenta** y registra una cuenta de propietario o cliente; después inicia sesión. La contraseña debe tener entre 12 y 128 caracteres. El propietario comienza sin estacionamientos. El cliente entra en **Reservar** y elige **Particular** para solicitar sin convenio, o **Por convenio empresarial** si tiene una autorización activa. La solicitud no garantiza ni ocupa un espacio hasta la asignación administrativa. La tarifa del servicio es provisional: el piloto no muestra precio y no se cobran pagos.
 
 ```bash
 python -m unittest discover -s tests -v
@@ -63,9 +63,9 @@ python -m unittest discover -s tests -v
 
 La base local se migra de forma versionada al iniciar. Antes de operar sobre una base preexistente, conserva y verifica la copia de respaldo generada por la migración. Las pruebas usan bases temporales y no requieren modificar la base local.
 
-El fixture de demostración de Entrega 2 está aislado y solicita los identificadores de las cuentas existentes:
+El fixture de Entrega 2 exige una base nueva: solicita nombres de usuario y contraseñas por terminal para crear tres cuentas (incluida la administrativa interna). Rechaza archivos SQLite existentes y la ruta operativa predeterminada. El comando siguiente muestra opciones, sin crear datos:
 
-```powershell
+```bash
 python -m src.demo_entrega2 --help
 ```
 
@@ -74,4 +74,45 @@ Consulta `docs/guion_demostracion_entrega2.md` antes de cargar datos; usa una ru
 Los datos se guardan localmente en `data/estacionamientos.sqlite3` (o en la ruta
 indicada por `ESTACIONAMIENTOS_DB` para la app; la demo acepta `--db`). Git ignora
 los archivos SQLite. El CSV histórico se consulta por separado.
-Consulta [el modelo de cuentas](docs/usuarios.md) para el contrato de integración.
+Consulta el [modelo de cuentas](docs/usuarios.md) para el contrato de integración.
+
+## Experiencia académica por rol
+
+La cuenta cliente abre una navegación propia: Inicio, Reservar, Mis reservas,
+Vehículos y conductores y Convenios empresariales. Reservar guía por modalidad,
+fecha/vehículo, revisión y envío. Particular no requiere convenio; el modo
+empresarial exige autorización externa activa para el conductor y vehículo.
+La solicitud queda **pendiente de asignación** hasta que administración asigne
+un espacio; no hay cobro ni tarifa verificada que mostrar en la interfaz.
+El propietario prioriza registro, disponibilidad, reservas e historial; su participación
+corporativa está al final. Administración muestra solicitudes particulares primero,
+asignación y validación de acceso antes de las páginas de convenios B2B.
+
+Para probar sin alterar tu base local, ejecuta desde la raíz:
+
+```bash
+ESTACIONAMIENTOS_DB=/ruta/a/tu/piloto.sqlite3 .venv/bin/python -m streamlit run main.py --server.port 8502
+```
+
+Abre `http://localhost:8502`, crea una cuenta cliente, inicia sesión y entra en
+Reservar. Puedes agregar una patente en el paso 2 sin perder el horario.
+Después del envío, consulta Mis reservas. Los cambios de esta sesión se reflejan
+con `st.rerun()` y una nueva lectura SQLite; si administración opera desde otra
+sesión, pulsa **Actualizar estados**. No se usa recarga completa del navegador
+ni caché de solicitudes. Administrador y propietario conservan sus interfaces.
+La implementación usa componentes nativos de Streamlit; la evaluación aislada
+de Ant Design no agrega dependencias al proyecto. Ejecuta las pruebas con
+`.venv/bin/python -m unittest discover -s tests -q`.
+
+La [matriz de trazabilidad](docs/matriz_trazabilidad_entrega2.md), el
+[banco de defensa](docs/banco_defensa_entrega2.md) y la
+[evaluación UI/shadcn](docs/evaluacion_ui_shadcn.md) registran evidencias y límites.
+El documento técnico final (2 páginas A4, límite de 4) está en
+`docs/documento_tecnico_entrega2.pdf`; su fuente está en el Markdown homónimo.
+El PDF se regenera con `python -m pip install -r requirements-docs.txt` y
+`python scripts/generar_documento_tecnico.py` (herramienta opcional; no es
+dependencia de ejecución de la app).
+Para la defensa reproducible consultar `docs/guion_demostracion_entrega2.md`:
+el fixture prepara espacio/vehículo particular, solicitudes B2B separadas y
+una reserva vigente; nunca usar la base de trabajo. El informe final del equipo
+de Entrega 1 no está incluido; `Primera Entrega.pdf` es sólo la pauta local.

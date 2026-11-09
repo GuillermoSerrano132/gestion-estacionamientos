@@ -1,0 +1,3 @@
+# Herramienta opcional para regenerar docs/documento_tecnico_entrega2.pdf
+# No es necesaria para ejecutar la aplicación ni sus pruebas.
+reportlab>=4,<6

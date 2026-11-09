@@ -1,6 +1,6 @@
 """Persistencia local compartida. Fechas ISO sin zona: hora local del prototipo."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
 from datetime import datetime
@@ -165,7 +165,7 @@ def inicializar(path=DEFAULT_DB):
     path.parent.mkdir(parents=True, exist_ok=True)
     needs_migration = path.exists() and path.stat().st_size > 0
     if needs_migration:
-        with sqlite3.connect(path) as probe:
+        with closing(sqlite3.connect(path)) as probe, probe:
             probe.row_factory = sqlite3.Row
             applied = _migracion_corporativa_aplicada(probe)
         if not applied:
