@@ -1,0 +1,13 @@
+Ensayo de la sección 11 mediante formularios Streamlit AppTest
+Fecha del ensayo: 2026-11-10 13:40:48
+1 OK: liberar, bloquear y volver a liberar desde formularios de propietario.
+2 OK: desactivar y activar participación corporativa.
+3 OK: crear conductor, vehículo y autorización pendiente desde cliente.
+4 OK: crear y activar convenio y registrar aprobación externa desde administrador.
+5 OK: crear solicitudes B2B y B2C; permanecen pendientes de asignación.
+6 OK: asignar B2B, reasignar a otro espacio y asignar B2C.
+7 OK: cancelar reserva confirmada y solicitud pendiente desde cliente.
+8 OK: acceso admitido y patente incorrecta rechazada desde administrador.
+9 OK: bloqueo reubica la reserva; segundo bloqueo cancela por falta de alternativa.
+10 OK: sesión nueva e inicialización conservan estados e historial; SQLite íntegro.
+RESULTADO: 10 pasos aprobados. Base de entrega original sin cambios.
