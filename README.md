@@ -6,10 +6,9 @@ La aplicación admite reservas **particulares (B2C)** sin convenio y **corporati
 
 ## Por dónde empezar
 
-1. Sigue la instalación de tu sistema operativo.
-2. Para explorar con ejemplos y cuentas de los tres roles, prepara la demostración de la sección 3.
-3. Para registrar todo desde cero, crea tus cuentas según la sección 4.
-4. Sigue el recorrido por los roles de la sección 5.
+1. Para evaluar esta entrega, instala las dependencias según la sección 1 y sigue directamente la **sección 11**, con sus cuentas y datos preparados.
+2. La sección 7 contiene las pruebas y sus resultados.
+3. Las secciones 2 a 6 explican el uso general, la creación de otras demostraciones y el registro desde cero.
 
 Los comandos se ejecutan en una terminal, desde la carpeta del proyecto, no dentro del navegador ni del intérprete interactivo de Python. La página se abre en **http://localhost:8501**.
 
@@ -17,7 +16,7 @@ Los comandos se ejecutan en una terminal, desde la carpeta del proyecto, no dent
 
 ## 1. Instalación
 
-Necesitas Git y Python. El código requiere Python 3.10 o superior; la configuración de Windows comprobada utiliza **Python 3.13**. Las dependencias se instalan desde `requirements.txt`.
+Necesitas Python. Git solo es necesario para clonar el repositorio; si recibiste el ZIP, extráelo y abre una terminal en la carpeta que contiene `main.py` y este README. El código requiere Python 3.10 o superior; la configuración de Windows comprobada utiliza **Python 3.13**. Las dependencias se instalan desde `requirements.txt`.
 
 Cada integrante crea su propio entorno virtual: no copies un entorno de macOS a Windows ni lo subas a GitHub.
 
@@ -292,11 +291,19 @@ Verificación del **10 de noviembre de 2026** en Windows, con Python 3.13.7 y St
 | `compileall -q main.py src tests` | Sin errores de sintaxis. |
 | `pip check` | `No broken requirements found.` |
 | Base preparada para revisión | Integridad SQLite `ok`, sin errores de claves foráneas; autenticación correcta de las tres cuentas de prueba. |
-| Operaciones sobre una copia temporal de esa base | Asignación B2B y B2C, reasignación B2B, cancelación B2C y bloqueo del propietario con reubicación y posterior cancelación sin alternativa. |
+| Recorrido completo de la sección 11 con Streamlit AppTest | **10 pasos aprobados** sobre una copia temporal: formularios de los tres roles, solicitudes B2B/B2C, autorización, convenio, asignación, reasignación, cancelación, acceso, contingencias y persistencia. |
 | Validación de acceso en esa copia | Patente correcta: `allowed`; patente incorrecta: `denied`, motivo `patente_no_coincide`. |
 | Conservación de la preparación | La base original conservó su huella SHA-256 después de las comprobaciones; repetir el generador sobre el mismo archivo fue rechazado sin modificarlo. |
 
-Las pruebas automáticas cubren permisos por rol, pertenencia de vehículos y espacios, disponibilidad completa, superposiciones, convenios y autorizaciones, idempotencia, reversión ante fallos, historial, migraciones y recuperación de datos al reabrir SQLite. Las pruebas de la copia preparada se ejecutaron invocando los servicios del sistema; el recorrido visual de evaluación se describe en la sección 11. La verificación del 7 de noviembre también incluyó el arranque del servidor. Estos resultados no sustituyen ejecutar las pruebas en el entorno de quien evalúa ni la demostración funcional en vivo.
+Las pruebas automáticas cubren permisos por rol, pertenencia de vehículos y espacios, disponibilidad completa, superposiciones, convenios y autorizaciones, idempotencia, reversión ante fallos, historial, migraciones y recuperación de datos al reabrir SQLite. El ensayo completo de la sección 11 se realizó mediante los formularios de Streamlit AppTest, sobre una copia de la base preparada, y consultando sus resultados persistidos. La verificación del 7 de noviembre también incluyó el arranque del servidor. Estos resultados no sustituyen ejecutar las pruebas en el entorno de quien evalúa ni la demostración funcional en vivo.
+
+Para repetir el ensayo completo sin modificar la base de entrega:
+
+```powershell
+.\.venv-windows\Scripts\python.exe preparacion_entrega/verificar_recorrido.py
+```
+
+En macOS, usar `./.venv/bin/python preparacion_entrega/verificar_recorrido.py`. El resultado esperado es `10 pasos aprobados`. Si las fechas ya pasaron, generar una preparación nueva según la sección 11 y seleccionarla con `--db preparacion_entrega/nueva_revision.sqlite3`. El [registro del ensayo](preparacion_entrega/resultado_recorrido.txt) acompaña el paquete.
 
 Los escenarios de 22 solicitudes con 28 plazas y de 35 con 28 son pruebas de capacidad, no un límite general de 28 espacios de la aplicación.
 
@@ -323,15 +330,10 @@ Los escenarios de 22 solicitudes con 28 plazas y de 35 con 28 son pruebas de cap
 | `src/` | Servicios de negocio, cuentas, persistencia, interfaces y generadores de prueba. |
 | `tests/` | Pruebas automatizadas de servicios y pantallas. |
 | `data/` | CSV histórico y bases SQLite locales. |
-| `docs/` | Informe técnico, pautas y documentación de trabajo. |
+| `docs/` | Informe técnico oficial de la Entrega 2. |
+| `preparacion_entrega/` | Base ficticia de evaluación, cuentas, resumen y pruebas del recorrido. |
 
-- [Informe técnico de la Entrega 2](docs/Informe_Tecnico_Entrega_2.docx): documento Word preparado para revisión y entrega.
-- [Informe de la Entrega 1](docs/InformeGestionFINAL.pdf): propuesta original y análisis histórico.
-- [Pauta de la Entrega 2](docs/Propuesta_Entrega_2_Simplificada_Estacionamientos%20%281%29.pdf) y [rúbrica](docs/Rubrica_Segunda_Entrega_Estacionamientos%20%281%29.xlsx).
-- [Contrato técnico](docs/contrato_tecnico_entrega2.md): entidades, interfaces y decisiones del modelo B2C/B2B; también conserva antecedentes y pendientes de su elaboración.
-- [Documento técnico en Markdown](docs/documento_tecnico_entrega2.md), [cierre técnico](docs/informe_cierre_entrega2.md) y [guion de demostración](docs/guion_demostracion_entrega2.md): material de apoyo. Las menciones al informe original como ausente quedaron desactualizadas después de incorporarlo. El guion contiene comandos de macOS; usa los de este README en PowerShell.
-- [Alcance inicial](docs/alcance.md), [plan inicial](docs/plan_entrega2.md) y [cuentas e integración](docs/usuarios.md): antecedentes de etapas anteriores. Sus referencias a módulos pendientes no describen todas las pantallas actuales.
-- [Historial de cambios](CHANGELOG.md).
+El [informe técnico de la Entrega 2](docs/Informe_Tecnico_Entrega_2.docx) es el documento oficial para evaluación. El ZIP contiene este informe final; los borradores y antecedentes internos de desarrollo quedan fuera del paquete. Las instrucciones y el recorrido funcional vigentes están en este README.
 
 El prototipo no aplica como filtros generales el umbral histórico del 75 % ni el máximo de 28 plazas de la propuesta inicial. Tampoco implementa pagos reales, extensión de reservas, penalizaciones automáticas ni dashboard. Las funciones B2B amplían el planteamiento original; el informe técnico describe la relación y los límites de esta versión.
 
@@ -348,7 +350,7 @@ Cada integrante trabaja en su rama y revisa los cambios antes de incorporarlos a
 
 ### Archivos y datos de evaluación
 
-Leer primero el [informe técnico de la Entrega 2](docs/Informe_Tecnico_Entrega_2.docx). Describe las seis funcionalidades, arquitectura, reglas, datos y límites implementados. Para comprobarlos, ejecutar el siguiente recorrido con la base ficticia preparada y consultar la [guía de datos y cuentas](preparacion_entrega/datos_revision.md) y el [resumen de solicitudes y reservas](preparacion_entrega/datos_revision.csv).
+Leer primero el [informe técnico de la Entrega 2](docs/Informe_Tecnico_Entrega_2.docx). Describe las seis funcionalidades, arquitectura, reglas, datos y límites implementados. Su paginación se comprobó en Microsoft Word el 10 de noviembre de 2026: **cuatro páginas**, revisadas visualmente. Para comprobar las operaciones, ejecutar el siguiente recorrido con la base ficticia preparada y consultar la [guía de datos y cuentas](preparacion_entrega/datos_entrega.md) y el [resumen de solicitudes y reservas](preparacion_entrega/datos_entrega.csv).
 
 La preparación contiene tres estacionamientos (`DEMO-B2B-01`, `DEMO-B2B-02` y `DEMO-B2C-01`), dos vehículos (`DEMO123` y `PART123`), un conductor, una empresa, un convenio y una autorización empresarial simulada. Hay solicitudes pendientes, confirmadas y canceladas en ambas modalidades, tres reservas confirmadas en total y registros de disponibilidad, asignación y cancelación. Las contraseñas siguientes son públicas y exclusivas de estos datos académicos ficticios:
 
@@ -363,14 +365,14 @@ Después de instalar las dependencias según la sección 1, detener cualquier se
 **Windows:**
 
 ```powershell
-$env:ESTACIONAMIENTOS_DB = "preparacion_entrega/datos_revision.sqlite3"
+$env:ESTACIONAMIENTOS_DB = "preparacion_entrega/datos_entrega.sqlite3"
 .\.venv-windows\Scripts\python.exe -m streamlit run main.py
 ```
 
 **macOS:**
 
 ```bash
-export ESTACIONAMIENTOS_DB="preparacion_entrega/datos_revision.sqlite3"
+export ESTACIONAMIENTOS_DB="preparacion_entrega/datos_entrega.sqlite3"
 ./.venv/bin/python -m streamlit run main.py
 ```
 

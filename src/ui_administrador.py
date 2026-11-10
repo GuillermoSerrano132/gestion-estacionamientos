@@ -249,7 +249,7 @@ def mostrar_administrador(usuario, path):
             with st.form("admin_asignar_reserva"):
                 request_id = st.selectbox(
                     "Solicitud pendiente de asignación", list(by_request),
-                    format_func=lambda ident: f"#{ident} · {by_request[ident].get('empresa_nombre', '')} · {by_request[ident]['inicio']}",
+                    format_func=lambda ident, rows=by_request: f"#{ident} · {rows[ident].get('empresa_nombre', '')} · {rows[ident]['inicio']}",
                 )
                 assign = st.form_submit_button("Buscar espacio y asignar", type="primary")
             if assign:
@@ -315,7 +315,7 @@ def mostrar_administrador(usuario, path):
             with st.form("admin_validar_acceso"):
                 reservation_id = st.selectbox(
                     "Reserva", list(by_reservation),
-                    format_func=lambda ident: f"#{ident} · {by_reservation[ident].get('estacionamiento_id', '')} · {by_reservation[ident]['inicio']}",
+                    format_func=lambda ident, rows=by_reservation: f"#{ident} · {rows[ident].get('estacionamiento_id', '')} · {rows[ident]['inicio']}",
                 )
                 row = by_reservation[reservation_id]
                 driver_id = st.number_input(
