@@ -13,6 +13,8 @@ La aplicación admite reservas **particulares (B2C)** sin convenio y **corporati
 
 Los comandos se ejecutan en una terminal, desde la carpeta del proyecto, no dentro del navegador ni del intérprete interactivo de Python. La página se abre en **http://localhost:8501**.
 
+**Para evaluar la Entrega 2:** sigue la [sección 11: datos, recorrido y resultados esperados](#11-guía-para-evaluar-la-entrega-2). La [sección 7](#7-ejecutar-las-pruebas) contiene los comandos y la evidencia de las pruebas automáticas.
+
 ## 1. Instalación
 
 Necesitas Git y Python. El código requiere Python 3.10 o superior; la configuración de Windows comprobada utiliza **Python 3.13**. Las dependencias se instalan desde `requirements.txt`.
@@ -282,7 +284,19 @@ La inicialización aplica migraciones versionadas. Antes de la migración corpor
 
 La suite debe terminar con `OK`. `compileall` puede terminar sin imprimir nada: significa que no encontró errores de sintaxis. `pip check` revisa la compatibilidad de las dependencias instaladas.
 
-Verificación del 7 de noviembre de 2026 en Windows: **102 pruebas aprobadas**, con Python 3.13.7 y Streamlit 1.67.0. También se comprobó el arranque del servidor, integridad SQLite y ausencia de errores de claves foráneas en una base temporal. Esto no sustituye ejecutar las pruebas en el entorno de cada integrante.
+Verificación del **10 de noviembre de 2026** en Windows, con Python 3.13.7 y Streamlit 1.67.0:
+
+| Comprobación | Resultado observado |
+| --- | --- |
+| `unittest discover -s tests -v` | **102 pruebas aprobadas**, resultado `OK`. Incluyen servicios y pantallas mediante Streamlit AppTest. |
+| `compileall -q main.py src tests` | Sin errores de sintaxis. |
+| `pip check` | `No broken requirements found.` |
+| Base preparada para revisión | Integridad SQLite `ok`, sin errores de claves foráneas; autenticación correcta de las tres cuentas de prueba. |
+| Operaciones sobre una copia temporal de esa base | Asignación B2B y B2C, reasignación B2B, cancelación B2C y bloqueo del propietario con reubicación y posterior cancelación sin alternativa. |
+| Validación de acceso en esa copia | Patente correcta: `allowed`; patente incorrecta: `denied`, motivo `patente_no_coincide`. |
+| Conservación de la preparación | La base original conservó su huella SHA-256 después de las comprobaciones; repetir el generador sobre el mismo archivo fue rechazado sin modificarlo. |
+
+Las pruebas automáticas cubren permisos por rol, pertenencia de vehículos y espacios, disponibilidad completa, superposiciones, convenios y autorizaciones, idempotencia, reversión ante fallos, historial, migraciones y recuperación de datos al reabrir SQLite. Las pruebas de la copia preparada se ejecutaron invocando los servicios del sistema; el recorrido visual de evaluación se describe en la sección 11. La verificación del 7 de noviembre también incluyó el arranque del servidor. Estos resultados no sustituyen ejecutar las pruebas en el entorno de quien evalúa ni la demostración funcional en vivo.
 
 Los escenarios de 22 solicitudes con 28 plazas y de 35 con 28 son pruebas de capacidad, no un límite general de 28 espacios de la aplicación.
 
@@ -329,3 +343,87 @@ El prototipo no aplica como filtros generales el umbral histórico del 75 % ni e
 - Nicolás Portilla: funcionalidades del administrador.
 
 Cada integrante trabaja en su rama y revisa los cambios antes de incorporarlos a `main`. Se comparte el código que crea las tablas y los datos ficticios; cada integrante conserva su propio entorno y base local. Tras recibir cambios, instala las dependencias si cambió `requirements.txt` y ejecuta las pruebas antes de la presentación.
+
+## 11. Guía para evaluar la Entrega 2
+
+### Archivos y datos de evaluación
+
+Leer primero el [informe técnico de la Entrega 2](docs/Informe_Tecnico_Entrega_2.docx). Describe las seis funcionalidades, arquitectura, reglas, datos y límites implementados. Para comprobarlos, ejecutar el siguiente recorrido con la base ficticia preparada y consultar la [guía de datos y cuentas](preparacion_entrega/datos_revision.md) y el [resumen de solicitudes y reservas](preparacion_entrega/datos_revision.csv).
+
+La preparación contiene tres estacionamientos (`DEMO-B2B-01`, `DEMO-B2B-02` y `DEMO-B2C-01`), dos vehículos (`DEMO123` y `PART123`), un conductor, una empresa, un convenio y una autorización empresarial simulada. Hay solicitudes pendientes, confirmadas y canceladas en ambas modalidades, tres reservas confirmadas en total y registros de disponibilidad, asignación y cancelación. Las contraseñas siguientes son públicas y exclusivas de estos datos académicos ficticios:
+
+| Rol | Usuario | Contraseña de prueba |
+| --- | --- | --- |
+| Administrador | `demo_admin` | `DemoAdmin2026!` |
+| Cliente | `demo_cliente` | `DemoCliente2026!` |
+| Propietario | `demo_propietario` | `DemoPropietario2026!` |
+
+Después de instalar las dependencias según la sección 1, detener cualquier servidor anterior y abrir la preparación desde la raíz del proyecto:
+
+**Windows:**
+
+```powershell
+$env:ESTACIONAMIENTOS_DB = "preparacion_entrega/datos_revision.sqlite3"
+.\.venv-windows\Scripts\python.exe -m streamlit run main.py
+```
+
+**macOS:**
+
+```bash
+export ESTACIONAMIENTOS_DB="preparacion_entrega/datos_revision.sqlite3"
+./.venv/bin/python -m streamlit run main.py
+```
+
+Abrir **http://localhost:8501**. Usar **Cerrar sesión** para cambiar de rol. Si no existen las cuentas anteriores, comprobar que el archivo seleccionado sea la preparación correcta.
+
+**Fechas:** la copia inicial se generó el 10 de noviembre de 2026 y sus reservas futuras son para el 11 de noviembre. La reserva de ingreso inmediato tiene un período de dos horas indicado en la guía. Las fechas no cambian al reiniciar: para evaluar otro día o repetir el recorrido sin cambios previos, generar una nueva preparación:
+
+**Windows:**
+
+```powershell
+.\.venv-windows\Scripts\python.exe preparacion_entrega/preparar_datos.py --db preparacion_entrega/nueva_revision.sqlite3
+$env:ESTACIONAMIENTOS_DB = "preparacion_entrega/nueva_revision.sqlite3"
+.\.venv-windows\Scripts\python.exe -m streamlit run main.py
+```
+
+**macOS:**
+
+```bash
+./.venv/bin/python preparacion_entrega/preparar_datos.py --db preparacion_entrega/nueva_revision.sqlite3
+export ESTACIONAMIENTOS_DB="preparacion_entrega/nueva_revision.sqlite3"
+./.venv/bin/python -m streamlit run main.py
+```
+
+El generador conserva las mismas cuentas y calcula los horarios futuros para el día siguiente. Crea también un `.md` con las fechas, cuentas e identificadores y un `.csv` con los estados iniciales. No reemplaza archivos existentes: para otra ejecución, usar un nombre nuevo. El CSV es una fotografía de la preparación; los cambios posteriores se consultan en la aplicación y SQLite.
+
+### Recorrido y resultados esperados
+
+Seguir este orden sobre una preparación nueva. Usar la fecha futura indicada en su guía. Las acciones modifican esa copia y permiten evaluar las seis funcionalidades mediante operaciones reales.
+
+| Paso y criterio | Acción que debe ejecutarse | Resultado que debe observarse |
+| --- | --- | --- |
+| 1. Propietario: liberar y bloquear | En **Liberar / bloquear**, liberar mañana de 15:00 a 16:00 en `DEMO-B2B-01`; bloquear de 15:30 a 16:00 y volver a liberar ese tramo. | Los bloques cambian entre disponible y bloqueado, y las operaciones aparecen en **Historial**. |
+| 2. Propietario: función propia | En **Participación corporativa**, desactivar y volver a activar `DEMO-B2B-01`. | Cambia la participación B2B y queda registrada; los horarios y reservas existentes se conservan. |
+| 3. Cliente: función propia | En **Corporativa (B2B) → Conductores y vehículos**, agregar otro conductor y otro vehículo, por ejemplo `REV123`. En **Autorizaciones de empresa**, solicitar autorización para ese par y el convenio demostrativo. | Los nuevos datos pertenecen a la cuenta y la autorización queda pendiente; el cliente no puede aprobarla. |
+| 4. Administrador: función propia y autorización | En **Empresas y convenios**, crear una empresa distinta y un convenio en borrador, luego activarlo. En **Autorizaciones externas**, aprobar la solicitud del paso 3 con referencia ficticia y vigencia que cubra mañana. Conservar el convenio demostrativo original. | La nueva empresa y el convenio quedan guardados; la autorización pasa a activa con su referencia y vigencia. |
+| 5. Cliente: solicitar reserva | Crear una solicitud B2B para el nuevo conductor y vehículo de mañana de 15:00 a 16:00. En **Particular (B2C)**, crear otra solicitud para `PART123` en ese horario. | Ambas quedan pendientes de asignación. La particular no exige convenio; ninguna solicitud ocupa por sí sola una plaza. |
+| 6. Administrador: asignar y reasignar | En **Asignaciones y acceso**, asignar la solicitud B2B preparada de 10:00 a 11:00. Reasignar esa reserva al otro espacio B2B indicando un motivo. Asignar también la solicitud particular preparada de 12:00 a 13:00. | Se crean reservas confirmadas. La reasignación conserva horario y monto y registra origen, destino y motivo; no hay superposición de espacios. |
+| 7. Cliente: cancelar/liberar | Revisar las confirmaciones y cancelar la reserva particular preparada de 13:00 a 14:00, indicando un motivo. Cancelar también una de las solicitudes pendientes creadas en el paso 5. | Los estados cambian a cancelados y los registros permanecen; no se procesa un pago ni una devolución real. |
+| 8. Acceso e intento inválido | Antes de que venza la reserva inmediata, usar su ID y conductor indicados en la guía para validar `DEMO123`. Repetir con patente incorrecta. | El acceso correcto es admitido y el incorrecto rechazado con motivo. La aplicación registra ambas decisiones. |
+| 9. Contingencia y prioridad del propietario | Bloquear de 10:00 a 11:00 el espacio que contiene la reserva B2B del paso 6. Revisar su nueva ubicación y bloquear después ese otro espacio en el mismo período. | Primero se reubica al espacio compatible disponible. Después, al no quedar alternativa, se cancela la reserva y se conserva la trazabilidad de la contingencia. |
+| 10. Persistencia | Detener Streamlit con Ctrl+C y volver a abrirlo seleccionando la misma base. | Cuentas, convenio creado, autorizaciones, cambios de estado, asignaciones e historial se conservan. |
+
+La reserva inmediata del paso 8 debe estar vigente a la hora de probarla. Si la revisión se prolonga, realizar ese paso al principio o generar una nueva preparación.
+
+### Qué evidencia corresponde a cada aspecto evaluado
+
+- **Funcionalidades obligatorias:** operaciones de propietario, cliente y administrador de los pasos 1, 5, 6 y 7.
+- **Funciones propias:** participación corporativa, gestión de conductores/vehículos/autorizaciones y empresas/convenios de los pasos 2 a 4.
+- **Validaciones y contingencias:** acceso rechazado y recuperación del espacio por su propietario, pasos 8 y 9; pruebas automáticas para permisos, conflictos y concurrencia.
+- **Persistencia e historial:** tablas de la aplicación antes y después del reinicio, paso 10, junto con la base SQLite resultante.
+- **Diseño y calidad:** separación entre `main.py`, interfaces, servicios y `src/database.py`; comandos y resultados de la sección 7.
+- **Documento y defensa:** informe técnico y explicación de las decisiones mientras se ejecutan las operaciones. Las pruebas automáticas acompañan la demostración en vivo.
+
+Los apartados 4 y 5 del informe técnico explican la ampliación B2B y las diferencias respecto de la primera entrega, incluidos el umbral histórico del 75 % y el máximo general de 28 cupos que esta versión no implementa. Esa explicación permite evaluar el alcance declarado; no representa una aprobación de esos cambios por parte de la docente.
+
+**Al preparar el ZIP:** incluir el código, `requirements.txt`, este README, las pruebas, el CSV histórico, el informe técnico y la carpeta `preparacion_entrega/` con el generador, la base ficticia y su guía y resumen. Las bases SQLite están ignoradas por Git: comprobar expresamente que el ZIP incluya la base de evaluación. Excluir entornos virtuales, cachés, `.git` y bases personales.
