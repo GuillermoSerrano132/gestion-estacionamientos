@@ -6,6 +6,8 @@ Admite reservas particulares (B2C) sin convenio y corporativas (B2B) mediante co
 
 **Informe final (Entrega 3):** [docs/Informe_Final_Entrega_3.docx](docs/Informe_Final_Entrega_3.docx)
 
+Informes anteriores: [Entrega 1](docs/Informe_Tecnico_Entrega_1.pdf) y [Entrega 2](docs/Informe_Tecnico_Entrega_2.docx).
+
 ## Contenido
 
 1. [Instalación](#1-instalación)
