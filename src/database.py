@@ -165,7 +165,7 @@ def inicializar(path=DEFAULT_DB):
     path.parent.mkdir(parents=True, exist_ok=True)
     needs_migration = path.exists() and path.stat().st_size > 0
     if needs_migration:
-        with closing(sqlite3.connect(path)) as probe:
+        with closing(sqlite3.connect(path)) as probe, probe:
             probe.row_factory = sqlite3.Row
             applied = _migracion_corporativa_aplicada(probe)
         if not applied:
