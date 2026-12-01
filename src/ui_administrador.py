@@ -4,7 +4,6 @@ import json
 
 import streamlit as st
 
-from src.database import conexion
 from src.dashboard_analitico import mostrar_analitica
 from src.ui_comun import (actualizar, aviso, clave_idempotencia, encabezado, estado_texto, fecha_corta,
                           filtrar_estado, formulario, metricas, navegacion_lateral, paso, tabla, tarjeta,
@@ -74,43 +73,16 @@ def _go_to_page(page):
 
 def _candidatos(actor, path, row, modalidad):
     """Consulta disponibilidad completa para presentar opciones antes de asignar."""
-    from src.administrador_reservas import _booking_blocks, listar_estacionamientos_corporativos
-    start = datetime.fromisoformat(row["inicio"])
-    end = datetime.fromisoformat(row["termino"])
-    blocks = _booking_blocks(start, end)
-    if modalidad == "B2B":
-        candidate_rows = listar_estacionamientos_corporativos(actor, path=path)
-        ids = [item["estacionamiento_id"] for item in candidate_rows]
-    else:
-        with conexion(path) as conn:
-            ids = [item[0] for item in conn.execute("SELECT identificador FROM estacionamientos ORDER BY identificador")]
-    eligible = []
-    with conexion(path) as conn:
-        for ident in ids:
-            conflict = conn.execute(
-                "SELECT 1 FROM reservas WHERE estacionamiento_id=? AND estado='vigente' AND inicio<? AND termino>? LIMIT 1",
-                (ident, end.isoformat(timespec="seconds"), start.isoformat(timespec="seconds")),
-            ).fetchone()
-            available = {r[0] for r in conn.execute(
-                "SELECT inicio FROM disponibilidad WHERE estacionamiento_id=? AND disponible=1 AND inicio>=? AND inicio<?",
-                (ident, start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds")),
-            )}
-            if conflict is None and all(block in available for block in blocks):
-                eligible.append(ident)
-    from src.equidad import ordenar_candidatos
-    with conexion(path) as conn:
-        owner_candidates = [dict(row) for row in conn.execute(
-            "SELECT identificador AS estacionamiento_id,propietario_id FROM estacionamientos WHERE identificador IN (%s)" % (",".join("?" for _ in eligible) or "NULL"), eligible,
-        )]
-        ranked = ordenar_candidatos(conn, owner_candidates, datetime.now().replace(microsecond=0))
-    return [row["estacionamiento_id"] for row in ranked]
+    from src.administrador_reservas import listar_candidatos_asignacion
+    return listar_candidatos_asignacion(actor, row["inicio"], row["termino"], modalidad, path=path)
 
 
 def mostrar_administrador(usuario, path):
     from src.administrador_particular import asignar_reserva_particular, listar_solicitudes_particulares_admin, validar_acceso_particular
     from src.administrador_convenios import (crear_empresa, gestionar_convenio, listar_autorizaciones_pendientes,
         listar_convenios, listar_empresas, listar_solicitudes_reserva, registrar_confirmacion_empresa)
-    from src.administrador_reservas import (_booking_blocks, asignar_reserva, listar_estacionamientos_corporativos,
+    from src.administrador_reservas import (asignar_reserva, listar_destinos_reasignacion,
+                                            listar_eventos_operacion, listar_nombres_clientes,
                                             reasignar_reserva, validar_acceso)
 
     actor = usuario["id"]
@@ -125,8 +97,7 @@ def mostrar_administrador(usuario, path):
 
     b2b = listar_solicitudes_reserva(actor, path=path)
     b2c = listar_solicitudes_particulares_admin(actor, path=path)
-    with conexion(path) as conn:
-        customer_names = {row["id"]: row["nombre"] for row in conn.execute("SELECT id,nombre FROM usuarios WHERE rol='cliente'")}
+    customer_names = listar_nombres_clientes(actor, path=path)
     for row in b2b:
         row["cliente_nombre"] = customer_names.get(row["cliente_usuario_id"], "Cliente")
     auths = listar_autorizaciones_pendientes(actor, path=path)
@@ -263,25 +234,10 @@ def mostrar_administrador(usuario, path):
                         st.rerun()
             elif step == 3:
                 row = reservation_by_id.get(st.session_state.get("admin_reassign_selected"))
-                destinations = listar_estacionamientos_corporativos(actor, path=path)
                 eligible = []
                 if row:
-                    start = datetime.fromisoformat(row["inicio"])
-                    end = datetime.fromisoformat(row["termino"])
-                    now = datetime.now()
-                    effective = max(start, now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0))
-                    blocks = _booking_blocks(effective, end)
-                    for dest in destinations:
-                        ident = dest["estacionamiento_id"]
-                        if ident == row.get("estacionamiento_id"):
-                            continue
-                        with conexion(path) as conn:
-                            space = conn.execute("SELECT tipo FROM estacionamientos WHERE identificador=?", (ident,)).fetchone()
-                            source = conn.execute("SELECT tipo FROM estacionamientos WHERE identificador=?", (row.get("estacionamiento_id"),)).fetchone()
-                            available = {x[0] for x in conn.execute("SELECT inicio FROM disponibilidad WHERE estacionamiento_id=? AND disponible=1", (ident,))}
-                            conflict = conn.execute("SELECT 1 FROM reservas WHERE estacionamiento_id=? AND estado='vigente' AND id<>? AND inicio<? AND termino>? LIMIT 1", (ident, row["reserva_id"], row["termino"], effective.isoformat(timespec="seconds"))).fetchone()
-                        if space and source and space[0] == source[0] and blocks and all(b in available for b in blocks) and conflict is None:
-                            eligible.append(ident)
+                    eligible = listar_destinos_reasignacion(actor, row["reserva_id"], row.get("estacionamiento_id"),
+                                                            row["inicio"], row["termino"], path=path)
                 if eligible:
                     st.selectbox("Alternativas compatibles", eligible, key="admin_reassign_destination")
                     st.write(f"Origen: {row.get('estacionamiento_id')} · Destinos compatibles: {', '.join(eligible)}")
@@ -401,7 +357,6 @@ def mostrar_administrador(usuario, path):
                 key, signature = _clave("registrar_confirmacion_empresa", auth_id, result_state, reference.strip(), start, end)
                 _execute(lambda: registrar_confirmacion_empresa(actor, auth_id, result_state, reference, start, end, path=path, idempotency_key=key), signature, "Respuesta externa registrada.")
     elif page == "Historial":
-        with conexion(path) as conn:
-            rows = [dict(row) for row in conn.execute("SELECT entity_type,entity_id,evento,estado_anterior,estado_nuevo,registrado_en,payload FROM eventos_operacion ORDER BY id DESC LIMIT 200")]
+        rows = listar_eventos_operacion(actor, path=path)
         tabla([{"Fecha": fecha_corta(row["registrado_en"]), "Operación": row["evento"].replace("_", " ").capitalize(), "Elemento": row["entity_type"].replace("_", " ").capitalize(), "Estado": f"{row['estado_anterior'] or '—'} → {row['estado_nuevo'] or '—'}", "Detalle": _detalle_evento(row["payload"])} for row in rows],
               vacio_texto='Aún no hay operaciones registradas.')
