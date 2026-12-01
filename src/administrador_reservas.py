@@ -3,8 +3,8 @@
 from datetime import datetime, timedelta
 import hashlib
 import json
-import re
 
+from src.cliente import normalizar_patente
 from src.database import DEFAULT_DB, conexion
 from src.equidad import ordenar_candidatos
 
@@ -389,15 +389,6 @@ def reasignar_reserva(actor_user_id, reserva_id, estacionamiento_nuevo, motivo,
         return result
 
 
-def _normalize_plate(value):
-    if not isinstance(value, str):
-        return "", False
-    normalized = re.sub(r"\s+", "", value).upper()
-    valid = bool(re.fullmatch(r"[A-Z0-9-]{1,12}", normalized)
-                 and any(character.isalnum() for character in normalized))
-    return normalized, valid
-
-
 def listar_estacionamientos_corporativos(actor_user_id, *, path=DEFAULT_DB):
     """Devuelve únicamente destinos con adhesión corporativa activa."""
     with conexion(path) as conn:
@@ -419,7 +410,7 @@ def validar_acceso(actor_user_id, reserva_id, conductor_id, patente_presentada,
     raw_plate = patente_presentada if isinstance(patente_presentada, str) else ""
     if len(raw_plate) > 100:
         raise ErrorAdministrador("La patente presentada excede el tamaño permitido.")
-    plate, valid_plate = _normalize_plate(raw_plate)
+    plate, valid_plate = normalizar_patente(raw_plate)
     payload = {
         "reserva_id": reserva_id, "conductor_id": conductor_id,
         "patente_presentada": raw_plate,
@@ -476,7 +467,7 @@ def validar_acceso(actor_user_id, reserva_id, conductor_id, patente_presentada,
             (booking["valido_desde"] <= booking["inicio"] and auth_end_valid, "autorizacion_fuera_de_vigencia"),
             (booking["conductor_estado"] == "activo", "conductor_inactivo"),
             (booking["vehiculo_estado"] == "activo", "vehiculo_inactivo"),
-            (valid_plate and plate == _normalize_plate(booking["patente_registrada"])[0], "patente_no_coincide"),
+            (valid_plate and plate == normalizar_patente(booking["patente_registrada"])[0], "patente_no_coincide"),
         )
         for passed, failure_reason in checks:
             if not passed:
