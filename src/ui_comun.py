@@ -1,4 +1,5 @@
 """Componentes de presentación nativos, sin acceso a datos ni permisos."""
+from datetime import datetime
 from html import escape
 from pathlib import Path
 import re
@@ -34,6 +35,14 @@ ESTADOS = {
     'bloqueado': ('Bloqueado', 'red'), 'reservado': ('Reservado', 'blue'),
     'sin declarar': ('Sin declarar', 'gray'),
 }
+
+
+def fecha_corta(valor):
+    """Formatea una fecha ISO para la UI; si no es válida, la muestra tal cual o '—'."""
+    try:
+        return datetime.fromisoformat(valor).strftime("%d/%m/%Y · %H:%M")
+    except (TypeError, ValueError):
+        return valor or "—"
 
 
 def texto_plano(valor):

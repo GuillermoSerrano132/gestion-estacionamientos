@@ -8,7 +8,7 @@ import uuid
 import streamlit as st
 from src.database import DEFAULT_DB
 from src.usuarios import obtener_usuario
-from src.ui_comun import (actualizar, aviso, bienvenida_cliente, encabezado, estado_texto, etiqueta,
+from src.ui_comun import (actualizar, aviso, bienvenida_cliente, encabezado, estado_texto, etiqueta, fecha_corta,
                           filtrar_estado, formulario, metricas, paso as indicador, tarjeta,
                           resumen_reserva, texto_plano, vacio)
 
@@ -36,10 +36,6 @@ def mostrar_actual(pagina):
         st.error("Esta experiencia está disponible solo para clientes.")
         st.stop()
     mostrar_pagina(pagina, usuario, path)
-
-
-def _fecha(valor):
-    return datetime.fromisoformat(valor).strftime("%d/%m/%Y · %H:%M")
 
 
 def _estado_reserva(row):
@@ -118,7 +114,7 @@ def _inicio_cliente(usuario, path):
         if not confirmadas:
             vacio('Aún no tienes reservas confirmadas. Cuando administración asigne un espacio, lo verás aquí.')
         for tipo, row in confirmadas[:3]:
-            resumen_reserva(row['patente'], f"{_fecha(row['inicio'])} → {_fecha(row['termino'])}",
+            resumen_reserva(row['patente'], f"{fecha_corta(row['inicio'])} → {fecha_corta(row['termino'])}",
                             row['estacionamiento_id'] or 'Espacio asignado', tipo)
         if en_app:
             st.page_link('src/pages_cliente/mis_reservas.py', label='Ver mis reservas', icon=':material/arrow_forward:')
@@ -287,7 +283,7 @@ def _mis_reservas(actor, path):
         with tarjeta(width=640):
             st.markdown(f"**{texto_plano(row['patente'])}** · {etiqueta(estado)}")
             st.caption("Particular" if tipo == "particular" else f"Convenio · {texto_plano(row['empresa'])}")
-            st.markdown(f"{_fecha(row['inicio'])} → {_fecha(row['termino'])}")
+            st.markdown(f"{fecha_corta(row['inicio'])} → {fecha_corta(row['termino'])}")
             st.markdown(f"Estacionamiento: **{texto_plano(row['estacionamiento_id'] or 'Por asignar')}**")
             if row["estado"] == "pending_assignment":
                 motivo = st.text_input("Motivo para cancelar", max_chars=500,
