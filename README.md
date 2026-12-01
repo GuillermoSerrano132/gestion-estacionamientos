@@ -128,9 +128,13 @@ ESTACIONAMIENTOS_DESARROLLO=1 ESTACIONAMIENTOS_DB=data/desarrollo_ui.sqlite3 \
 ```
 
 Abre `http://127.0.0.1:8502` en tres pestañas y autentica una cuenta por rol
-desde **Cuenta de prueba**. En una sesión abierta, el selector está en **Mi perfil**.
-La contraseña real sigue siendo obligatoria. Cada pestaña mantiene su sesión,
-pero las tres comparten la misma base. No actives este modo en producción ni
+desde **Developer Mode · Solo local**. En una sesión abierta, el selector está
+en **Desarrollo local**. Usa **Validar cuenta** con la contraseña real la primera
+vez; después, **Cambiar de cuenta** vuelve a una cuenta validada en esa pestaña
+sin pedir la contraseña. Cambiar de cuenta abre el inicio del rol y descarta los
+borradores de la cuenta anterior. **Mi perfil → Cerrar sesión** revoca todas las
+validaciones de esa pestaña. Las tres comparten SQLite, no la sesión ni los permisos
+temporales. No actives este modo en producción ni
 publiques el puerto mediante un proxy, túnel o reenvío; la aplicación no puede
 detectar un intermediario local que elimine sus cabeceras.
 

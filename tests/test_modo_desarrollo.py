@@ -70,7 +70,7 @@ class ModoDesarrolloTest(unittest.TestCase):
         app.run()
         self.assertFalse(app.exception)
         self.assertNotIn('usuario_id', app.session_state)
-        self.assertNotIn('dev_usuario', [s.key for s in app.selectbox])
+        self.assertFalse(any(s.label == 'Cuenta de prueba' for s in app.selectbox))
 
     def test_entorno_rechaza_configuraciones_invalidas_y_no_locales(self):
         from src.modo_desarrollo import permitido, preparar_base
@@ -88,7 +88,7 @@ class ModoDesarrolloTest(unittest.TestCase):
         self.assertTrue(permitido(self.db, flag='1', bind='127.0.0.1',
                                   url='http://localhost:8501', headers={'Host': 'localhost:8501'}))
 
-    def test_selector_autentica_limpia_y_aisla_tres_sesiones(self):
+    def _sesiones_locales(self):
         from src.modo_desarrollo import aprovisionar, preparar_base
         preparar_base(self.db)
         ids = {r: aprovisionar(self.db, r, f'QA {r}', f'qa.{r}', self.clave)
@@ -104,40 +104,102 @@ class ModoDesarrolloTest(unittest.TestCase):
         def app():
             return AppTest.from_file(str(ROOT / 'main.py'), default_timeout=15).run()
 
-        def entrar(sesion, uid, clave):
-            sesion.selectbox(key='dev_usuario').set_value(uid)
-            sesion.text_input(key='dev_clave').set_value(clave)
-            sesion.button(key='FormSubmitter:dev_acceso-Validar cuenta').click().run()
-            self.assertFalse(sesion.exception)
+        return ids, extra, {rol: app() for rol in ids}
 
-        sesiones = {rol: app() for rol in ids}
+    def _seleccionar(self, sesion, uid):
+        next(s for s in sesion.selectbox if s.label == 'Cuenta de prueba').set_value(uid).run()
+        self.assertFalse(sesion.exception)
+
+    def _entrar(self, sesion, uid, clave):
+        self._seleccionar(sesion, uid)
+        next(t for t in sesion.text_input if t.label == 'Contraseña de la cuenta de prueba').set_value(clave)
+        next(b for b in sesion.button if b.label == 'Validar cuenta').click().run()
+        self.assertFalse(sesion.exception)
+        self.assertTrue(all(not t.value for t in sesion.text_input if t.label == 'Contraseña de la cuenta de prueba'))
+
+    def _alternar(self, sesion, uid):
+        self._seleccionar(sesion, uid)
+        self.assertFalse(any(t.label == 'Contraseña de la cuenta de prueba' for t in sesion.text_input))
+        next(b for b in sesion.button if b.label == 'Cambiar de cuenta').click().run()
+        self.assertFalse(sesion.exception)
+        self.assertEqual(sesion.session_state['usuario_id'], uid)
+
+    def test_selector_autentica_limpia_y_aisla_tres_sesiones(self):
+        ids, extra, sesiones = self._sesiones_locales()
         cliente = sesiones['cliente']
-        self.assertNotIn('qa.no_designada', ' '.join(cliente.selectbox(key='dev_usuario').options))
+        self.assertNotIn('qa.no_designada', ' '.join(next(s for s in cliente.selectbox if s.label == 'Cuenta de prueba').options))
         self.assertNotIn(extra, ids.values())
-        entrar(cliente, ids['administrador'], 'incorrecta')
+        self._entrar(cliente, ids['administrador'], 'incorrecta')
         self.assertNotIn('usuario_id', cliente.session_state)
         for rol, sesion in sesiones.items():
-            entrar(sesion, ids[rol], self.clave)
+            self._entrar(sesion, ids[rol], self.clave)
             self.assertEqual(sesion.session_state['usuario_id'], ids[rol])
         cliente.switch_page('src/pages_cliente/reservar.py').run()
+        # AppTest fija explícitamente el destino; el navegador sigue el redirect de st.switch_page.
+        # Deja que las siguientes interacciones usen la última página renderizada.
+        cliente._page_hash = ''
         cliente.button(key='piloto_siguiente_modalidad').click().run()
         self.assertEqual(cliente.session_state['piloto_paso'], 2)
         cliente.session_state['piloto_idempotencia'] = {'firma': 'valor'}
-        entrar(cliente, ids['administrador'], 'incorrecta')
+        self._entrar(cliente, ids['administrador'], 'incorrecta')
         self.assertEqual(cliente.session_state['usuario_id'], ids['cliente'])
         self.assertEqual(cliente.session_state['piloto_paso'], 2)
-        entrar(cliente, ids['propietario'], self.clave)
+        self._entrar(cliente, ids['propietario'], self.clave)
         self.assertEqual(cliente.session_state['usuario_id'], ids['propietario'])
         self.assertNotIn('piloto_paso', cliente.session_state)
         self.assertNotIn('piloto_idempotencia', cliente.session_state)
-        self.assertEqual(cliente.radio(key='propietario_nav').value, 'Inicio')
+        self.assertEqual([t.value for t in cliente.title], ['Inicio'])
+        self._entrar(cliente, ids['administrador'], self.clave)
+        for rol, heading in (('cliente', 'Inicio'), ('administrador', 'Resumen'), ('propietario', 'Inicio'), ('cliente', 'Inicio')):
+            self._alternar(cliente, ids[rol])
+            if rol == 'cliente':
+                self.assertTrue(any('<h1>Hola,' in el.proto.body for el in cliente.get('html')))
+                self.assertFalse(cliente.sidebar.button)
+            else:
+                self.assertEqual([t.value for t in cliente.title], [heading])
+            self.assertNotIn('piloto_paso', cliente.session_state)
         cliente.button(key='cerrar_sesion').click().run()
         self.assertNotIn('usuario_id', cliente.session_state)
+        self._seleccionar(cliente, ids['cliente'])
+        self.assertTrue(any(t.label == 'Contraseña de la cuenta de prueba' for t in cliente.text_input))
         for rol in ('propietario', 'administrador'):
             self.assertEqual(sesiones[rol].session_state['usuario_id'], ids[rol])
         with conexion(self.db, escritura=True) as conn:
             conn.execute("UPDATE usuarios SET rol='cliente' WHERE id=?", (ids['administrador'],))
         sesiones['administrador'].run()
         self.assertNotIn('admin_nav', sesiones['administrador'].session_state)
-        self.assertEqual(sesiones['administrador'].session_state['usuario_rol'], 'cliente')
-        self.assertNotIn('qa.administrador', ' '.join(sesiones['administrador'].selectbox(key='dev_usuario').options))
+        self.assertNotIn('usuario_id', sesiones['administrador'].session_state)
+        self.assertNotIn('qa.administrador', ' '.join(next(s for s in sesiones['administrador'].selectbox if s.label == 'Cuenta de prueba').options))
+
+    def test_autorizacion_revocada_por_credencial_o_modo_inactivo(self):
+        from src.usuarios import _hash_password
+        ids, _, sesiones = self._sesiones_locales()
+        app = sesiones['cliente']
+        self._entrar(app, ids['cliente'], self.clave)
+        self._entrar(app, ids['administrador'], self.clave)
+        self._alternar(app, ids['cliente'])
+        self._seleccionar(app, ids['administrador'])
+        cambiar = next(b for b in app.button if b.label == 'Cambiar de cuenta')
+        with conexion(self.db, escritura=True) as conn:
+            conn.execute('UPDATE usuarios SET password_hash=? WHERE id=?',
+                         (_hash_password(secrets.token_urlsafe(18)), ids['administrador']))
+        cambiar.click().run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any(t.label == 'Contraseña de la cuenta de prueba' for t in app.text_input))
+        self.assertEqual(app.session_state['usuario_id'], ids['cliente'])
+        os.environ.pop('ESTACIONAMIENTOS_DESARROLLO')
+        app.run()
+        self.assertNotIn('usuario_id', app.session_state)
+        self.assertFalse(any(s.label == 'Cuenta de prueba' for s in app.selectbox))
+
+    def test_cambio_sin_clave_no_reinicia_pausa_de_intentos(self):
+        ids, _, sesiones = self._sesiones_locales()
+        app = sesiones['cliente']
+        self._entrar(app, ids['cliente'], self.clave)
+        self._entrar(app, ids['propietario'], self.clave)
+        for _ in range(5):
+            self._entrar(app, ids['administrador'], 'incorrecta')
+        self._alternar(app, ids['cliente'])
+        self._entrar(app, ids['administrador'], self.clave)
+        self.assertEqual(app.session_state['usuario_id'], ids['cliente'])
+        self.assertIn('Espera 30 segundos', app.error[0].value)

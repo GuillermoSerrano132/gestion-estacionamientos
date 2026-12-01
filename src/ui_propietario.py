@@ -31,7 +31,11 @@ def _iniciar_disponibilidad(accion):
     st.session_state["prop_wizard_step"] = 1
     st.session_state["prop_wizard_selected_action"] = accion
     st.session_state.pop('prop_wizard_range', None)
-    st.session_state["propietario_nav"] = "Gestionar disponibilidad"
+    _ir_a('Gestionar disponibilidad')
+
+
+def _ir_a(pagina):
+    st.session_state['propietario_nav'] = pagina
 
 
 def _idempotency(namespace, signature):
@@ -66,8 +70,8 @@ def _cuadricula(espacios, datos, fecha, desde=0, hasta=24):
 
 def mostrar_propietario(usuario, path):
     """Renderiza las seis vistas leyendo SQLite en cada rerun."""
-    pagina = navegacion_lateral('propietario', PAGINAS, ICONOS, key='propietario_nav')
-    encabezado(pagina, DESCRIPCIONES[pagina], contexto='Espacio propietario')
+    pagina = navegacion_lateral(PAGINAS, ICONOS, key='propietario_nav')
+    encabezado(pagina, DESCRIPCIONES[pagina])
     if mensaje := st.session_state.pop("prop_mensaje", None):
         aviso('success', texto_plano(mensaje))
     actualizar('prop_actualizar')
@@ -82,14 +86,26 @@ def mostrar_propietario(usuario, path):
         offers = sum(row["disponible"] == 1 for row in data["periodos"])
         participations = listar_participacion_corporativa(usuario["id"], path=path)
         active_participation = sum(row["estado"] == "activa" for row in participations)
-        metricas((("Estacionamientos", len(spaces)), ("Bloques disponibles", offers),
-                  ("Reservas activas", len(active)), ("Participaciones activas", active_participation)))
-        with tarjeta(width=640):
-            st.subheader('Gestiona tus horarios', anchor=False)
-            st.write('Liberar ofrece un horario para reservas. Bloquearlo lo retira y puede requerir reubicar o cancelar reservas.')
+        tareas = st.grid(columns=2, min_column_width=310)
+        with tareas.cell(), st.container(key='tarea_operativa'):
+            st.header('Gestiona tus horarios', anchor=False)
+            if spaces:
+                st.write('Publica horarios disponibles o retira los que no puedas ofrecer.')
+                with st.container(horizontal=True):
+                    st.button('Liberar disponibilidad', icon=':material/lock_open:', type='primary', on_click=_iniciar_disponibilidad, args=('Liberar',))
+                    st.button('Bloquear disponibilidad', icon=':material/lock:', on_click=_iniciar_disponibilidad, args=('Bloquear',))
+            else:
+                st.write('Registra tu primer estacionamiento para empezar a ofrecer horarios.')
+                st.button('Registrar mi primer espacio', icon=':material/add:', type='primary',
+                          on_click=_ir_a, args=('Mis estacionamientos',))
+        with tareas.cell(), st.container(key='tarea_secundaria'):
+            st.header('Actividad de tus espacios', anchor=False)
+            st.write('Consulta reservas vigentes o revisa los últimos cambios de disponibilidad.')
             with st.container(horizontal=True):
-                st.button("Liberar disponibilidad", icon=':material/lock_open:', type="primary", on_click=_iniciar_disponibilidad, args=("Liberar",))
-                st.button("Bloquear disponibilidad", icon=':material/lock:', on_click=_iniciar_disponibilidad, args=("Bloquear",))
+                st.button('Consultar reservas', icon=':material/calendar_month:', on_click=_ir_a, args=('Mis reservas',))
+                st.button('Ver historial', icon=':material/history:', on_click=_ir_a, args=('Historial',))
+        metricas((('Estacionamientos', len(spaces), 'parking'), ('Bloques disponibles', offers, 'clock'),
+                  ('Reservas activas', len(active), 'calendar'), ('Participaciones activas', active_participation, 'building')))
     elif pagina == "Mis estacionamientos":
         with formulario("prop_registro"):
             identifier = st.text_input("Nombre o identificador", placeholder="E01", max_chars=20, key="prop_nuevo_id")

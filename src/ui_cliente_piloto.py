@@ -8,9 +8,9 @@ import uuid
 import streamlit as st
 from src.database import DEFAULT_DB
 from src.usuarios import obtener_usuario
-from src.ui_comun import (MARCA, actualizar, aviso, encabezado, estado_texto, etiqueta,
+from src.ui_comun import (actualizar, aviso, bienvenida_cliente, encabezado, estado_texto, etiqueta,
                           filtrar_estado, formulario, metricas, paso as indicador, tarjeta,
-                          texto_plano, vacio)
+                          resumen_reserva, texto_plano, vacio)
 
 from src.cliente import (
     ErrorCliente, actualizar_conductor, actualizar_vehiculo, cancelar_reserva,
@@ -84,23 +84,12 @@ def mostrar_pagina(pagina, usuario, path):
     if pagina not in PAGINAS:
         st.error("Página no disponible.")
         return
-    encabezado(pagina, contexto=MARCA)
+    if pagina != 'Inicio':
+        encabezado(pagina, contexto='Espacio cliente')
     _mensaje()
     actor = usuario["id"]
     if pagina == "Inicio":
-        particulares = listar_solicitudes_particulares(actor, path=path)
-        empresas = listar_solicitudes(actor, path=path)
-        pendientes = sum(row["estado"] == "pending_assignment" for row in particulares + empresas)
-        confirmadas = sum(row["estado"] == "confirmed" and row["reserva_estado"] == "vigente" for row in particulares + empresas)
-        with tarjeta():
-            st.subheader(f"Hola, {texto_plano(usuario['nombre'])}", anchor=False)
-            st.write("Elige un horario y un vehículo. Administración confirmará el estacionamiento cuando asigne un espacio.")
-            if st.session_state.get('usuario_id') == actor:
-                with st.container(horizontal=True):
-                    if st.button('Solicitar reserva', icon=':material/event_available:', type='primary'):
-                        st.switch_page(PAGINA_RESERVAR)
-                    st.page_link('src/pages_cliente/mis_reservas.py', label='Ver mis reservas', icon=':material/calendar_month:')
-        metricas((("Pendientes de asignación", pendientes), ("Reservas confirmadas vigentes", confirmadas)))
+        _inicio_cliente(usuario, path)
     elif pagina == "Reservar":
         _reservar(actor, path)
     elif pagina == "Mis reservas":
@@ -109,6 +98,37 @@ def mostrar_pagina(pagina, usuario, path):
         _activos(actor, path)
     else:
         _convenios(actor, path)
+
+
+def _inicio_cliente(usuario, path):
+    actor = usuario['id']
+    filas = [('Particular', r) for r in listar_solicitudes_particulares(actor, path=path)]
+    filas += [('Por convenio', r) for r in listar_solicitudes(actor, path=path)]
+    pendientes = sum(r['estado'] == 'pending_assignment' for _, r in filas)
+    confirmadas = [(tipo, r) for tipo, r in filas if _estado_reserva(r) == 'Confirmada']
+    confirmadas.sort(key=lambda par: par[1]['inicio'])
+    en_app = st.session_state.get('usuario_id') == actor
+    with st.container(key='bienvenida_cliente'):
+        bienvenida_cliente(usuario['nombre'])
+        if en_app and st.button('Solicitar reserva', icon=':material/event_available:', type='primary'):
+            st.switch_page(PAGINA_RESERVAR)
+    columnas = st.grid(columns=2, min_column_width=310)
+    with columnas.cell():
+        st.header('Próximas reservas', anchor=False)
+        if not confirmadas:
+            vacio('Aún no tienes reservas confirmadas. Cuando administración asigne un espacio, lo verás aquí.')
+        for tipo, row in confirmadas[:3]:
+            resumen_reserva(row['patente'], f"{_fecha(row['inicio'])} → {_fecha(row['termino'])}",
+                            row['estacionamiento_id'] or 'Espacio asignado', tipo)
+        if en_app:
+            st.page_link('src/pages_cliente/mis_reservas.py', label='Ver mis reservas', icon=':material/arrow_forward:')
+    with columnas.cell():
+        with st.container(key='accesos_cliente'):
+            st.header('Accesos rápidos', anchor=False)
+            if en_app:
+                st.page_link('src/pages_cliente/activos.py', label='Gestionar vehículos y conductores', icon=':material/directions_car:')
+                st.page_link('src/pages_cliente/convenios.py', label='Consultar convenios empresariales', icon=':material/handshake:')
+        metricas((('Solicitudes pendientes de asignación', pendientes, 'clock'),))
 
 
 def _reservar(actor, path):
