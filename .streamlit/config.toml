@@ -44,7 +44,7 @@ grayTextColor = "#475569"
 grayBackgroundColor = "#F1F5F9"
 
 [theme.light.sidebar]
-backgroundColor = "#F0FDFA"
+backgroundColor = "#E1EFEC"
 secondaryBackgroundColor = "#FFFFFF"
 paddingTop = "1rem"
 
@@ -76,6 +76,6 @@ grayTextColor = "#E2E8F0"
 grayBackgroundColor = "#1E293B"
 
 [theme.dark.sidebar]
-backgroundColor = "#153532"
+backgroundColor = "#101F20"
 secondaryBackgroundColor = "#132524"
 paddingTop = "1rem"

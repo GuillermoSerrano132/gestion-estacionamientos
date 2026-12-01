@@ -1,14 +1,26 @@
 # Estado de implementación
 
-**30 de noviembre de 2026 · Cierre local en `refactor/ui-ux`, desde `4ee8516`.** Sin push ni merge. El [objetivo](IMPLEMENTATION_GOAL.md) y el [sistema de diseño](DESIGN_SYSTEM.md) definen el alcance.
+El [objetivo](IMPLEMENTATION_GOAL.md) y el [sistema de diseño](DESIGN_SYSTEM.md) definen el alcance. Trabajo local en `refactor/ui-ux`, sin push ni merge.
 
-## Implementado
+## Segunda iteración · 30 de noviembre de 2026
+
+- En `6d69606`, al pasar de «Reservar» a administración seguía visible la barra de cliente. Ahora cada cambio de identidad descarta el estado de la cuenta anterior, vuelve al inicio del rol y vuelve a montar la navegación y los paneles de cuenta. El tema nativo se conserva al alternar.
+- Developer Mode valida cada cuenta una vez por pestaña. Antes de reutilizarla contrasta su designación, rol, vínculo de propietario cuando corresponde y revisión de credencial con SQLite. No conserva contraseñas; el cierre de sesión revoca las autorizaciones de la pestaña. El modo sigue deshabilitado por defecto y limitado a loopback con una base preparada.
+- La cabecera del cliente reúne navegación y perfil; el inicio destaca la reserva, las próximas confirmadas y los accesos rápidos. Gestión usa botones laterales con iconos y estado activo, tarjetas de tareas e indicadores con etiquetas de varias líneas. Se mantuvieron los temas nativos, los servicios y las dependencias. No se tocó el dashboard académico.
+- Chrome 158 con SQLite desechable: cambios consecutivos entre los tres roles desde vistas no iniciales sin navegación, formularios ni borradores residuales; tres pestañas independientes, revocación al salir y acceso sin Developer Mode en el arranque estándar. Se revisaron los tres inicios en ambos temas a 1440 px y en oscuro a 390 px, con los menús móviles de gestión abiertos. No se detectaron etiquetas truncadas ni desbordamiento global en esas comprobaciones. Capturas locales: `~/.hermes/cache/scratch/estacionamientos-evidencia/iteracion-2/`.
+- Ocho pruebas focalizadas de Developer Mode y **130 pruebas de regresión aprobadas** (incluidas tres pruebas locales de reinicio no versionadas), con `ESTACIONAMIENTOS_DB=/dev/null .venv/bin/python -B -m unittest discover -s tests -q` para la regresión. Se verificaron los SHA-256 de las cinco SQLite locales y ambos archivos locales de reinicio. No se repitió la matriz de 126 combinaciones ni se amplió la cobertura a otros navegadores o lectores de pantalla.
+
+## Primera iteración · 30 de noviembre de 2026
+
+Cambios desde `4ee8516`, cerrados en `6d69606`.
+
+### Implementado
 
 - Developer Mode requiere `ESTACIONAMIENTOS_DESARROLLO=1`, servidor enlazado a loopback y SQLite separada preparada expresamente. El selector solo muestra cuentas designadas aún válidas; exige su contraseña y usa el rol de la base. Login, cambio de cuenta y cierre no comparten estado entre pestañas. La CLI de [preparación](../README.md#developer-mode-solo-local) no incorpora contraseñas en argumentos y aprovisiona de forma idempotente sin modificar cuentas existentes.
 - Se actualizaron login/registro y las vistas cliente, propietario y administración. Cliente usa navegación superior; gestión, navegación lateral contraíble. Ambos temas se eligen en el menú nativo. `src/ui_comun.py` comparte encabezados, formularios, tarjetas, pasos, mensajes, estados, métricas, tablas y filtros. La cuadrícula de disponibilidad abarca 24 horas y permite acotar el tramo sin cambiar los datos.
 - Requisito mínimo Streamlit 1.67 y Python 3.11. No se agregaron dependencias de aplicación, pagos, servicios externos ni indicadores nuevos del dashboard académico. Sin cambios en el esquema de la base operativa; la tabla de designación existe solo en bases preparadas para desarrollo.
 
-## Evidencia de implementación
+### Evidencia de implementación
 
 | Criterio | Comprobación realizada |
 |---|---|

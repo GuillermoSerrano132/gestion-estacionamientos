@@ -1,5 +1,6 @@
 """Flujos de la aplicación Streamlit sobre una base temporal."""
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -41,8 +42,12 @@ class AccesoTest(unittest.TestCase):
         self.assertEqual(len(self.app.exception), 0)
 
     def navegar_admin(self, pagina):
-        self.app.radio(key='admin_nav').set_value(pagina).run()
-        self.assertEqual(len(self.app.exception), 0)
+        self.pulsar(pagina)
+        self.assertEqual(self.app.title[0].value, pagina)
+
+    def metricas(self):
+        return re.findall(r'<dt>([^<]*)</dt><dd>([^<]*)</dd>',
+                          ''.join(elemento.proto.body for elemento in self.app.get('html')))
 
     def test_registro_login_operaciones_logout_y_aislamiento(self):
         self.assertFalse(self.app.dataframe)
@@ -54,19 +59,19 @@ class AccesoTest(unittest.TestCase):
         self.assertIn('Cuenta creada', self.app.success[0].value)
         self.assertEqual(self.app.text_input(key='registro_clave').value, '')
         self.entrar('guille')
-        self.assertEqual(self.app.radio(key='propietario_nav').value, 'Inicio')
-        self.app.radio(key='propietario_nav').set_value('Mis estacionamientos').run()
+        self.assertEqual(self.app.title[0].value, 'Inicio')
+        self.pulsar('Mis estacionamientos')
         self.app.text_input(key='prop_nuevo_id').set_value('MIO-01')
         self.app.text_input(key='prop_nueva_ubicacion').set_value('Sector A')
         self.pulsar('Registrar estacionamiento')
-        self.app.radio(key='propietario_nav').set_value('Participación corporativa').run()
+        self.pulsar('Participación corporativa')
         self.pulsar('Guardar participación')
         with conexion(self.db) as conn:
             self.assertEqual(
                 conn.execute("SELECT estado FROM participacion_corporativa WHERE estacionamiento_id='MIO-01'").fetchone()[0],
                 'activa',
             )
-        self.app.radio(key='propietario_nav').set_value('Gestionar disponibilidad').run()
+        self.pulsar('Gestionar disponibilidad')
         self.app.selectbox(key='prop_wizard_space').select_index(0)
         self.pulsar('Continuar')
         self.app.radio(key='prop_wizard_action').set_value('Bloquear')
@@ -85,7 +90,7 @@ class AccesoTest(unittest.TestCase):
         self.assertFalse(self.app.dataframe)
         crear_usuario('Otra persona', 'otro', self.clave, path=self.db)
         self.entrar('otro')
-        self.assertEqual(self.app.metric[0].value, '0')
+        self.assertEqual(self.metricas()[0], ('Estacionamientos', '0'))
         self.assertFalse(any('MIO-01' in str(frame.value) for frame in self.app.dataframe))
 
     def test_demo_con_cuenta_reubica_y_cancela(self):
@@ -97,7 +102,7 @@ class AccesoTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             cargar_demo(self.db, propietario_id=propietario)
         self.entrar('guille')
-        self.app.radio(key='propietario_nav').set_value('Gestionar disponibilidad').run()
+        self.pulsar('Gestionar disponibilidad')
         self.app.selectbox(key='prop_wizard_space').select_index(0)
         self.pulsar('Continuar')
         self.app.radio(key='prop_wizard_action').set_value('Bloquear')
@@ -135,13 +140,13 @@ class AccesoTest(unittest.TestCase):
                 self.assertFalse(any(t.label == 'Registrar estacionamiento' for t in self.app.tabs))
             else:
                 self.assertEqual(
-                    [metric.label for metric in self.app.metric],
+                    [etiqueta for etiqueta, _ in self.metricas()],
                     ['Solicitudes B2C pendientes', 'Solicitudes B2B pendientes',
                      'Autorizaciones pendientes', 'Convenios vigentes', 'Requieren intervención'],
                 )
-                opciones = self.app.radio(key='admin_nav').options
-                self.assertTrue(all(opcion.startswith(':material/') for opcion in opciones))
-                self.assertEqual([opcion.split(' ', 1)[1] for opcion in opciones],
+                opciones = [b for b in self.app.sidebar.button if (b.key or '').startswith('admin_nav_pagina_')]
+                self.assertTrue(all(opcion.proto.icon.startswith(':material/') for opcion in opciones))
+                self.assertEqual([opcion.label for opcion in opciones],
                                  ['Resumen', 'Solicitudes particulares', 'Asignaciones', 'Validar acceso',
                                   'Historial', 'Solicitudes corporativas · B2B',
                                   'Empresas y convenios · B2B', 'Autorizaciones · B2B'])

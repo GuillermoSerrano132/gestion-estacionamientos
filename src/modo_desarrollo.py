@@ -1,8 +1,11 @@
 """Opt-in local y designación de cuentas en una SQLite separada, sin credenciales extra."""
 from contextlib import closing
+import hmac
 from ipaddress import ip_address
+import json
 import os
 from pathlib import Path
+import secrets
 import sqlite3
 from urllib.parse import urlsplit
 
@@ -11,6 +14,7 @@ from src.usuarios import _datos_alta, _insertar_cuenta
 
 FLAG = 'ESTACIONAMIENTOS_DESARROLLO'
 _TABLA = 'cuentas_desarrollo'
+_LLAVE_SESION = secrets.token_bytes(32)
 _DDL = f'''CREATE TABLE {_TABLA} (
     usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
     nombre_usuario TEXT NOT NULL,
@@ -68,18 +72,29 @@ def aprovisionar(path, rol, nombre, nombre_usuario, clave):
         return usuario_id
 
 
-def cuentas_designadas(path):
+def cuentas_designadas(path, *, con_revision=False):
     path = _ruta_separada(path)
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as conn:
         conn.row_factory = sqlite3.Row
-        return [dict(row) for row in conn.execute('''
-            SELECT u.id, u.nombre_usuario, u.nombre, u.rol
+        filas = conn.execute('''
+            SELECT u.id, u.nombre_usuario, u.nombre, u.rol, u.password_hash, p.id AS propietario_id
             FROM cuentas_desarrollo d JOIN usuarios u ON u.id=d.usuario_id
             LEFT JOIN propietarios p ON p.usuario_id=u.id
             WHERE u.rol=d.rol AND u.nombre_usuario=d.nombre_usuario
               AND (u.rol <> 'propietario' OR p.id IS NOT NULL)
             ORDER BY u.rol, u.nombre_usuario
-        ''')]
+        ''').fetchall()
+    cuentas = []
+    for fila in filas:
+        cuenta = {k: fila[k] for k in ('id', 'nombre_usuario', 'nombre', 'rol')}
+        if con_revision:
+            # Vincula la autorización a esta base, identidad y credencial sin retener el hash.
+            datos = json.dumps([str(path), fila['id'], fila['nombre_usuario'], fila['rol'],
+                                fila['propietario_id'], fila['password_hash']]).encode()
+            cuenta['revision'] = hmac.digest(_LLAVE_SESION, datos, 'sha256').hex()
+            cuenta['propietario_id'] = fila['propietario_id'] if fila['rol'] == 'propietario' else None
+        cuentas.append(cuenta)
+    return cuentas
 
 
 def _loopback(host):

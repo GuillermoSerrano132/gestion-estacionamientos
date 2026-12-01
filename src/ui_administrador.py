@@ -124,8 +124,8 @@ def mostrar_administrador(usuario, path):
     from src.administrador_reservas import asignar_reserva, listar_estacionamientos_corporativos, reasignar_reserva, validar_acceso
 
     actor = usuario["id"]
-    page = navegacion_lateral('administrador', PAGINAS, ICONOS, key='admin_nav')
-    encabezado(page, DESCRIPCIONES[page], contexto='Espacio administrador')
+    page = navegacion_lateral(PAGINAS, ICONOS, key='admin_nav')
+    encabezado(page, DESCRIPCIONES[page])
     if message := st.session_state.pop("admin_mensaje", None):
         aviso(message[0], texto_plano(message[1]))
     actualizar('admin_actualizar')
@@ -145,14 +145,26 @@ def mostrar_administrador(usuario, path):
         today = date.today().isoformat()
         current_agreements = [row for row in agreements if row["estado"] == "vigente" and row["vigente_desde"][:10] <= today < row["vigente_hasta"][:10]]
         intervention_count = sum(not _candidatos(actor, path, row, kind) for kind, rows in (("B2B", pending_b2b), ("B2C", pending_b2c)) for row in rows)
-        metricas(zip(("Solicitudes B2C pendientes", "Solicitudes B2B pendientes", "Autorizaciones pendientes", "Convenios vigentes", "Requieren intervención"),
-                     (len(pending_b2c), len(pending_b2b), len(auths), len(current_agreements), intervention_count)))
-        with tarjeta(width=640):
-            st.subheader('Bandeja de trabajo', anchor=False)
-            st.write('Revisa primero las solicitudes particulares. La asignación conserva el orden de prioridad vigente.')
+        tareas = st.grid(columns=2, min_column_width=310)
+        with tareas.cell(), st.container(key='tarea_operativa'):
+            st.header('Bandeja de trabajo', anchor=False)
+            total = len(pending_b2c) + len(pending_b2b)
+            st.write(f'Hay {total} {"solicitud pendiente" if total == 1 else "solicitudes pendientes"} de asignación.'
+                     if total else 'No hay solicitudes por asignar. Las nuevas solicitudes aparecerán en la bandeja.')
             with st.container(horizontal=True):
-                st.button("Revisar solicitudes", type="primary", icon=':material/inbox:', on_click=_go_to_page, args=("Solicitudes particulares",))
-                st.button("Gestionar asignaciones", icon=':material/assignment:', on_click=_go_to_page, args=("Asignaciones",))
+                st.button('Revisar solicitudes', type='primary', icon=':material/inbox:', on_click=_go_to_page, args=('Solicitudes particulares',))
+                st.button('Gestionar asignaciones', icon=':material/assignment:', on_click=_go_to_page, args=('Asignaciones',))
+        with tareas.cell(), st.container(key='tarea_secundaria'):
+            st.header('Control de acceso', anchor=False)
+            st.write('Verifica un ingreso o registra la respuesta externa de una empresa.')
+            with st.container(horizontal=True):
+                st.button('Verificar ingreso', icon=':material/how_to_reg:', on_click=_go_to_page, args=('Validar acceso',))
+                st.button('Revisar autorizaciones', icon=':material/verified_user:', on_click=_go_to_page, args=('Autorizaciones · B2B',))
+        metricas((('Solicitudes B2C pendientes', len(pending_b2c), 'inbox'),
+                  ('Solicitudes B2B pendientes', len(pending_b2b), 'inbox'),
+                  ('Autorizaciones pendientes', len(auths), 'shield'),
+                  ('Convenios vigentes', len(current_agreements), 'building'),
+                  ('Requieren intervención', intervention_count, 'attention')))
     elif page in ("Solicitudes particulares", "Solicitudes corporativas · B2B"):
         corporativa = page == 'Solicitudes corporativas · B2B'
         filas = []

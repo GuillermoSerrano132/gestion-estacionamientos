@@ -1,0 +1,78 @@
+/* Componentes propios y contenedores nombrados mediante st.container(key=...). */
+.ge-marca, .ge-tarjeta-icono { display: flex; align-items: center; gap: .7rem; }
+.ge-marca { min-width: 0; }
+.ge-marca strong { display: block; font-size: 1.03rem; line-height: 1.25; letter-spacing: -.025em; }
+.ge-marca small { display: block; opacity: .78; font-size: .78rem; overflow-wrap: anywhere; }
+.ge-sello, .ge-icono {
+    display: inline-grid; place-items: center; flex: 0 0 auto;
+    inline-size: 2.4rem; block-size: 2.4rem; border-radius: .65rem;
+}
+.ge-sello { background: #134e4a; color: #f0fdfa; }
+.ge-glifo { width: 1.2rem; height: 1.2rem; background: currentColor; mask: var(--ge-glifo) center / contain no-repeat; }
+/* Streamlit puede recordar la barra expandida aunque ya no tenga controles. */
+.stApp:has(.st-key-layout_sin_lateral) :is(.stSidebar, [data-testid="stExpandSidebarButton"]) { display: none; }
+.st-key-producto_cabecera {
+    padding: .75rem 1rem;
+    background: color-mix(in srgb, currentColor 4%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    border-radius: .85rem .85rem .25rem .25rem;
+}
+.st-key-cliente_enlaces { row-gap: .2rem; }
+.st-key-cliente_enlaces a { min-height: 2.75rem; line-height: 1.25; white-space: normal; }
+.st-key-cliente_enlaces .st-key-cliente_actual {
+    border-bottom: 2px solid currentColor;
+}
+.st-key-menu_gestion :is(button[kind="primary"], button[kind="tertiary"]) {
+    justify-content: flex-start; text-align: start; min-height: 2.75rem;
+    white-space: normal; overflow-wrap: anywhere; padding-inline: .7rem;
+}
+.st-key-menu_gestion button p { white-space: normal; }
+.ge-seccion-nav {
+    font-size: .72rem; letter-spacing: .12em; text-transform: uppercase;
+    font-weight: 700; opacity: .80; margin: .35rem 0 0;
+}
+.st-key-bienvenida_cliente {
+    color: #f0fdfa;
+    background: #103833;
+    border-radius: 1rem;
+    padding: clamp(1.2rem, 4vw, 2.25rem);
+}
+.ge-bienvenida-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: center; }
+.ge-bienvenida-copy h1 {
+    color: #f0fdfa; font-size: clamp(1.75rem, 3.6vw, 2.8rem);
+    line-height: 1.22; margin: .38rem 0 .7rem; padding: 0; overflow-wrap: anywhere;
+    letter-spacing: -.04em;
+}
+.ge-bienvenida-copy p { margin: 0; max-width: 55ch; color: #d9f5ef; }
+.ge-bienvenida-copy .ge-sello { width: 4.6rem; height: 4.6rem; background: #1a5149; }
+.ge-bienvenida-copy .ge-glifo { width: 2.3rem; height: 2.3rem; color: #99f6e4; }
+.ge-supra { font-size: .73rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; }
+.ge-bienvenida-copy .ge-supra { color: #99f6e4; }
+.st-key-bienvenida_cliente button[kind="primary"] { background: #f0fdfa; border-color: #f0fdfa; color: #134e4a; }
+.st-key-bienvenida_cliente button[kind="primary"]:hover { background: #99f6e4; border-color: #99f6e4; }
+.st-key-bienvenida_cliente button[kind="primary"]:focus-visible { outline: 2px solid #99f6e4; outline-offset: 3px; }
+.stHtml .ge-metricas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.6rem), 1fr)); gap: .75rem; margin: 0; padding: 0; }
+.ge-metrica, .ge-vacio, .ge-reserva, .st-key-accesos_cliente, .st-key-tarea_operativa, .st-key-tarea_secundaria {
+    min-width: 0;
+    background: color-mix(in srgb, currentColor 4%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 17%, transparent);
+    border-radius: .85rem;
+    padding: .95rem 1rem;
+}
+.ge-metrica { display: flex; flex-direction: column; gap: .6rem; }
+.ge-metrica dt { font-size: .86rem; font-weight: 620; line-height: 1.3; overflow-wrap: anywhere; }
+.ge-metrica dd { margin: 0; font-size: 2rem; line-height: 1.1; font-weight: 720; font-variant-numeric: tabular-nums; }
+.ge-icono { background: color-mix(in srgb, currentColor 10%, transparent); }
+.ge-vacio { display: flex; align-items: flex-start; gap: .8rem; background: color-mix(in srgb, currentColor 4%, transparent); }
+.ge-vacio p, .ge-reserva p { margin: 0; }
+.ge-reserva { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; align-items: center; }
+.ge-reserva small { display: block; opacity: .85; overflow-wrap: anywhere; }
+.ge-estado { padding: .22rem .65rem; border-radius: 1rem; color: #14532d; background: #dcfce7; font-size: .83rem; font-weight: 650; }
+.st-key-tarea_operativa { background: color-mix(in srgb, currentColor 8%, transparent); }
+.st-key-tarea_secundaria { background: transparent; }
+.st-key-accesos_cliente h2, .st-key-tarea_operativa h2, .st-key-tarea_secundaria h2 { padding-top: 0; }
+@media (max-width: 560px) {
+    .ge-bienvenida-copy { grid-template-columns: minmax(0, 1fr); }
+    .ge-bienvenida-copy .ge-sello { display: none; }
+    .st-key-producto_cabecera { padding-inline: .65rem; }
+}

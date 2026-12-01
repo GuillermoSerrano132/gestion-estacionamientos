@@ -32,8 +32,8 @@ class PropietarioUITest(unittest.TestCase):
         self.assertEqual(len(self.app.exception), 0)
 
     def navigate(self, page):
-        self.app.radio(key="propietario_nav").set_value(page).run()
-        self.assertEqual(len(self.app.exception), 0)
+        self.click(page)
+        self.assertEqual(self.app.title[0].value, page)
 
     def test_registro_consulta_y_participacion(self):
         self.navigate("Mis estacionamientos")
@@ -48,8 +48,13 @@ class PropietarioUITest(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT estado FROM participacion_corporativa WHERE estacionamiento_id='P-UI-01'").fetchone()[0], "activa")
 
     def test_inicio_accion_rapida_abre_el_flujo(self):
+        self.click('Registrar mi primer espacio')
+        self.app.text_input(key='prop_nuevo_id').set_value('P-RAPIDO')
+        self.app.text_input(key='prop_nueva_ubicacion').set_value('Nivel 1')
+        self.click('Registrar estacionamiento')
+        self.navigate('Inicio')
         self.click("Liberar disponibilidad")
-        self.assertEqual(self.app.radio(key="propietario_nav").value, "Gestionar disponibilidad")
+        self.assertEqual(self.app.title[0].value, "Gestionar disponibilidad")
         self.assertTrue(self.app.progress)
 
     def test_libera_bloquea_y_muestra_cuadricula_horaria(self):

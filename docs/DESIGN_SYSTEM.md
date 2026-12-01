@@ -1,6 +1,6 @@
 # Sistema de diseño — Gestión de Estacionamientos
 
-Especificación para el refinamiento, no descripción de la interfaz actual. Mantener el nombre **Gestión de Estacionamientos**, sin inventar una marca comercial. La experiencia es *consumer-first*: el cliente debe poder solicitar una reserva y entender su estado sin conocer el funcionamiento interno. Propietario y administración necesitan una interfaz de gestión con más densidad, no una identidad visual distinta.
+Mantener el nombre **Gestión de Estacionamientos**, sin inventar una marca comercial. La experiencia es *consumer-first*: el cliente debe poder solicitar una reserva y entender su estado sin conocer el funcionamiento interno. Propietario y administración necesitan una interfaz de gestión con más densidad, no una identidad visual distinta.
 
 ## Color y temas
 
@@ -11,6 +11,8 @@ Azul petróleo, turquesa y neutros. Cada token expresa un propósito, no una pan
 | `canvas` · fondo general | `#F8FAFC` | `#0B1718` |
 | `surface` · formularios y contenedores | `#FFFFFF` | `#132524` |
 | `surface_accent` · área seleccionada o destacada | `#F0FDFA` | `#153532` |
+| `sidebar` · navegación de gestión | `#E1EFEC` | `#101F20` |
+| `welcome` · fondo / texto de bienvenida | `#103833` / `#F0FDFA` | `#103833` / `#F0FDFA` |
 | `text` · texto principal | `#0F172A` | `#F1F5F9` |
 | `text_muted` · texto secundario | `#475569` | `#CBD5E1` |
 | `action_bg` / `action_fg` · botón primario | `#134E4A` / `#FFFFFF` | `#2DD4BF` / `#042F2E` |
@@ -41,9 +43,10 @@ No uses color como única señal; añade una etiqueta inequívoca, también en c
 
 ## Navegación y cuenta
 
-- **Cliente:** navegación superior comercial. Prioriza Inicio, Reservar y Mis reservas; mantén Vehículos y conductores y Convenios empresariales accesibles sin depender de una barra lateral duplicada. En móvil, permite agrupación o menú sin ocultar la acción principal.
-- **Propietario y administrador:** navegación lateral de gestión, con iconos y etiquetas, distinguible por rol y contraíble cuando sea viable. Conserva el orden operativo: tareas frecuentes primero, participación y convenios B2B agrupados.
+- **Cliente:** cabecera con sello, nombre del producto y cuenta activa, seguida por enlaces nativos con icono y subrayado de página activa. Los enlaces fluyen a otra fila en móvil. El inicio destaca «Solicitar reserva» y separa accesos rápidos y próximas reservas: hasta tres confirmadas no finalizadas, ordenadas por horario, con un estado vacío que explica la asignación.
+- **Propietario y administrador:** navegación lateral contraíble con botones nativos, icono, etiqueta multilínea y página activa destacada; no usar radios. Agrupa «Operación» y «Empresas y convenios». El inicio presenta una tarjeta de tarea principal y otra de consulta o control, antes de los indicadores operativos. No es el dashboard académico de la tercera entrega.
 - Muestra página activa y cuenta/rol activos. En un punto claro, ofrece acceso al perfil (puede ser un panel con la identidad actual, sin inventar edición de cuenta), cierre de sesión y un selector de tema accesible. Usa un solo control por función; si se usa el selector nativo, mantenlo alcanzable. La navegación no decide permisos de servicio.
+- **Desarrollo local:** panel separado de «Mi perfil», solo cuando el modo es válido. Muestra cuenta y rol activos, marca cuentas validadas y presenta solo la acción que corresponde: validar con contraseña o cambiar a una identidad ya validada. Los errores de validación no deben cambiar la cuenta activa.
 
 ## Componentes reutilizables
 
@@ -57,7 +60,7 @@ No uses color como única señal; añade una etiqueta inequívoca, también en c
 | Indicador de pasos | Número, total y nombre del paso; acompañar con acciones de volver, continuar y confirmar. |
 | Mensajes | Éxito, error, advertencia e información con texto específico, resultado real y siguiente acción cuando corresponda. |
 | Estados vacíos | Explicar si faltan datos, no hay resultados para el filtro o la acción aún no es posible; sugerir el siguiente paso válido. |
-| Métricas | Etiqueta, valor real y período o unidad si aplica; diferenciar cero de dato no disponible. |
+| Métricas | Cuadrícula flexible con icono decorativo, etiqueta completa y valor con cifras tabulares. Permitir salto de línea sin puntos suspensivos. Diferenciar cero de dato no disponible. |
 | Cuadrícula de estacionamientos | Espacio y fecha identificables, períodos legibles y leyenda textual de Disponible, Bloqueado, Reservado y Sin declarar; permitir consultar un intervalo en formato tabular legible. |
 | Tablas y filtros | Cabeceras claras, filtros solo cuando ayuden a la tarea y opción de limpiarlos; conservar historial y columnas operativas necesarias. |
 
@@ -65,7 +68,9 @@ No uses color como única señal; añade una etiqueta inequívoca, también en c
 
 Primero configura el tema de Streamlit y compón controles nativos. Centraliza los tokens, layouts y patrones repetidos; no pegues estilos por vista. Usa HTML/CSS acotados a componentes propios solo si la API pública no resuelve la necesidad. Evita selectores internos (`data-testid`, clases generadas o cadenas de ancestros), inyecciones por widget y JavaScript para interacción o persistencia. No insertes datos de usuario en marcado sin escape.
 
-La aplicación utiliza `st.navigation(position="top")`, `st.grid`, formularios de ancho acotado y dos temas nativos en `.streamlit/config.toml`. El mínimo del proyecto es Streamlit 1.67 con Python 3.11, para mantener el conjunto de APIs utilizadas. El tema se elige en el menú nativo de Streamlit; no hay dos selectores que puedan quedar desincronizados. El botón primario oscuro usa `#0F766E` con el blanco que impone el control nativo, y se mantiene el turquesa claro en enlaces. `src/ui_comun.py` centraliza los componentes y las etiquetas semánticas; los nombres de estado persistidos no cambian.
+La aplicación registra rutas con `st.navigation(position="hidden")` en cada ejecución y muestra los `st.page_link` de cliente en su cabecera. Gestión usa botones en `st.sidebar`. `st.grid` compone las zonas adaptables y el tema se elige en el menú nativo de Streamlit. Se mantienen Python 3.11+ y Streamlit 1.67+ sin dependencias nuevas. El botón primario oscuro nativo usa `#0F766E` con texto blanco; los enlaces oscuros conservan el turquesa.
+
+`.streamlit/config.toml` define los temas y `src/ui_comun.py` reúne los componentes y estados semánticos. `src/producto.css` estiliza el marcado propio y contenedores con clave; usa SVG decorativos locales como máscaras para heredar el color. La excepción de integración oculta la barra lateral residual únicamente en el layout sin navegación lateral, porque el frontend puede recordar que estaba expandida. No se utiliza JavaScript ni se cambian estados persistidos.
 
 | Referencia opcional | Utilidad y decisión |
 |---|---|
