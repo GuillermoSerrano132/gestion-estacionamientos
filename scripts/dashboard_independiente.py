@@ -15,18 +15,19 @@ if str(ROOT) not in sys.path:
 from src.database import DEFAULT_DB
 from src.usuarios import autenticar, obtener_usuario
 from src.dashboard_analitico import dashboard
-from src.ui_comun import MARCA, encabezado, estilos_producto
+from src.ui_comun import MARCA, ROLES, aviso, encabezado, estilos_producto
 
 st.set_page_config(page_title=f"Analítica — {MARCA}", layout="wide")
 estilos_producto()
 encabezado("Analítica", "Dashboard operacional y económico de los estacionamientos autorizados.", contexto=MARCA)
 
-db_path = Path(os.environ.get("ESTACIONAMIENTOS_DB", "" )).expanduser() if os.environ.get("ESTACIONAMIENTOS_DB") else None
-if db_path is None:
-    st.error("Define ESTACIONAMIENTOS_DB con la ruta de una base SQLite independiente.")
+ruta = os.environ.get("ESTACIONAMIENTOS_DB")
+if not ruta:
+    aviso("error", "Define ESTACIONAMIENTOS_DB con la ruta de una base SQLite independiente.")
     st.stop()
+db_path = Path(ruta).expanduser()
 if not db_path.is_file() or db_path.resolve() == DEFAULT_DB.resolve():
-    st.error("La base debe existir y ser independiente de la base operativa.")
+    aviso("error", "La base debe existir y ser independiente de la base operativa.")
     st.stop()
 
 user_id = st.session_state.get("dashboard_user_id")
@@ -43,21 +44,23 @@ if identity is None:
             st.session_state["dashboard_user_id"] = identity["id"]
             st.rerun()
         elif identity:
-            st.error("El dashboard está disponible para administración y propietarios.")
+            aviso("error", "El dashboard está disponible para administración y propietarios.")
         else:
-            st.error("Credenciales inválidas.")
+            aviso("error", "Credenciales inválidas.")
     st.stop()
 
 if identity["rol"] not in ("administrador", "propietario"):
     st.session_state.pop("dashboard_user_id", None)
-    st.error("Rol sin permiso para consultar el dashboard.")
+    aviso("error", "Rol sin permiso para consultar el dashboard.")
     st.stop()
 
 col, action = st.columns([5, 1])
-col.caption(f"Sesión: {identity['nombre']} · {identity['rol']}")
+col.caption(f"Sesión: {identity['nombre']} · {ROLES.get(identity['rol'], identity['rol'])}")
 if action.button("Cerrar sesión"):
     st.session_state.pop("dashboard_user_id", None)
     st.rerun()
+
+
 def identidad_vigente(path=db_path):
     actor = st.session_state.get('dashboard_user_id')
     return obtener_usuario(actor, path=path) if actor is not None else None

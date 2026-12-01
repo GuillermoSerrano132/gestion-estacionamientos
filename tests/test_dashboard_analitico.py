@@ -114,6 +114,7 @@ class DashboardAnaliticoTest(unittest.TestCase):
             app.button[0].click().run()
         self.assertEqual(len(app.exception), 0)
         self.assertEqual([item.value for item in app.title], ["Analítica"])
+        self.assertIn("Sesión: Admin temporal · Administrador", [item.value for item in app.caption])
         self.assertTrue(any("Dashboard operacional" in item.value for item in app.markdown))
         self.assertTrue(any("ingresos estimados" in item.value.lower() for item in app.subheader))
         self.assertTrue(any("Capacidad ofrecida y reservada" in item.value for item in app.subheader))

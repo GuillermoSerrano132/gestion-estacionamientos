@@ -138,7 +138,8 @@ def generar(path, *, as_of=None, seed=3082026, clave=None):
             "reservas_canceladas": conn.execute("SELECT count(*) FROM reservas WHERE estado='cancelada'").fetchone()[0],
             "solicitudes_canceladas": conn.execute("SELECT count(*) FROM solicitudes_particulares WHERE estado='cancelled'").fetchone()[0],
             "eventos_oferta": conn.execute("SELECT count(*) FROM eventos_oferta WHERE ofrecido=1").fetchone()[0],
-            "contingencias": conn.execute("SELECT count(*) FROM eventos_operacion WHERE evento LIKE '%recuperacion%' OR evento LIKE '%bloquear%'").fetchone()[0],
+            # Mismo criterio que el KPI Contingencias del dashboard.
+            "contingencias": conn.execute("SELECT count(*) FROM eventos_operacion WHERE evento LIKE '%recuperacion_propietario%' OR evento LIKE '%contingencia%'").fetchone()[0],
         }
     return {"path": str(path), "as_of": as_of.isoformat(), "seed": seed,
             "window_start": inicio.isoformat(), "demo_password": demo_password, **summary}
