@@ -133,7 +133,7 @@ src/
   modo_desarrollo.py        Opt-in local y designación de cuentas
   ui_comun.py, ui_cliente_piloto.py, ui_propietario.py, ui_administrador.py
   pages_cliente/            Páginas del cliente (inicio, reservar, mis_reservas, activos, convenios)
-  demo.py, demo_entrega2.py Cargadores opcionales de datos ficticios
+  demo.py                   Cargador opcional de un escenario ficticio de reubicación
 scripts/
   generar_historial_entrega3.py  Base sintética de 90 días
   preparar_desarrollo.py         Preparación de base para Developer Mode
@@ -155,7 +155,7 @@ SQLite conserva cuentas, espacios, solicitudes, reservas e historial entre ejecu
 
 ## 8. Pruebas
 
-La suite consta de **137 pruebas** (`unittest`) y usa bases temporales que elimina al terminar:
+La suite consta de **130 pruebas** (`unittest`) y usa bases temporales que elimina al terminar:
 
 ```bash
 ESTACIONAMIENTOS_DB=/dev/null ./.venv/bin/python -B -m unittest discover -s tests -q
