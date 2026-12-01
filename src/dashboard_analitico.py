@@ -39,6 +39,23 @@ def _horas_union(intervals, start, end):
     return por_dia
 
 
+def _filtro_ambito(alias, rol, propietario_id, estacionamiento_id):
+    """Restringe una consulta al propietario autenticado y al estacionamiento elegido.
+
+    `alias` es el alias SQL de `estacionamientos`, o una tupla de alias alternativos
+    unidos por OR (por ejemplo, el estacionamiento directo o el de una reserva).
+    """
+    aliases = (alias,) if isinstance(alias, str) else tuple(alias)
+    filtros = []
+    if rol == "propietario":
+        filtros.append(("propietario_id", propietario_id))
+    if estacionamiento_id:
+        filtros.append(("identificador", estacionamiento_id))
+    sql = "".join(" AND (" + " OR ".join(f"{a}.{columna}=?" for a in aliases) + ")"
+                  for columna, _ in filtros)
+    return sql, [valor for _, valor in filtros for _ in aliases]
+
+
 def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_id=None,
                         estacionamiento_id=None, modalidad="Todas"):
     """Devuelve KPI y series; las fechas incluyen el día completo de hasta.
@@ -58,15 +75,9 @@ def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_
         if rol == "propietario":
             if propietario_id is None:
                 raise PermissionError("Se requiere el perfil propietario autenticado.")
-            scope = " AND e.propietario_id = ?"
-            params = [propietario_id]
-        elif rol == "administrador":
-            scope, params = "", []
-        else:
+        elif rol != "administrador":
             raise PermissionError("El dashboard requiere rol de administración o propietario.")
-        if estacionamiento_id:
-            scope += " AND e.identificador = ?"
-            params.append(estacionamiento_id)
+        scope, params = _filtro_ambito("e", rol, propietario_id, estacionamiento_id)
         offered = used = None
         offered_by_day = used_by_day = {}
         if "historial" in tables:
@@ -107,7 +118,6 @@ def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_
                 offered = None
         states = {}
         modality_sql = ""
-        modality_params = []
         if modalidad in ("B2C", "B2B"):
             table = "solicitudes_particulares" if modalidad == "B2C" else "solicitudes_reserva"
             if table not in tables:
@@ -120,14 +130,9 @@ def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_
                       e.propietario_id,e.identificador
                FROM reservas r JOIN estacionamientos e ON e.identificador=r.estacionamiento_id
                WHERE r.inicio < ? AND r.termino > ?""" + scope + modality_sql,
-            [end, start, *params, *modality_params]).fetchall()
+            [end, start, *params]).fetchall()
         if "asignaciones_reserva" in tables:
-            assignment_filter = ""
-            assignment_values = [end, start]
-            if rol == "propietario":
-                assignment_filter += " AND e.propietario_id=?"; assignment_values.append(propietario_id)
-            if estacionamiento_id:
-                assignment_filter += " AND e.identificador=?"; assignment_values.append(estacionamiento_id)
+            assignment_filter = scope
             if modalidad == "B2C":
                 assignment_filter += " AND r.solicitud_particular_id IS NOT NULL"
             elif modalidad == "B2B":
@@ -140,7 +145,7 @@ def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_
                 WHERE r.estado IN ('vigente','finalizada') AND a.inicio < ?
                   AND (CASE WHEN a.fin_reasignacion IS NOT NULL AND a.fin_reasignacion<a.termino
                             THEN a.fin_reasignacion ELSE a.termino END) > ?""" + assignment_filter,
-                [end, start, *assignment_values[2:]]).fetchall()
+                [end, start, *params]).fetchall()
             used_by_day = _horas_union(
                 [(row['estacionamiento_id'], row['inicio'], row['termino']) for row in assigned],
                 start_dt, end_dt)
@@ -154,16 +159,10 @@ def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_
             if table not in tables or (modalidad == "B2B" and table.endswith("particulares")) or (modalidad == "B2C" and table == "solicitudes_reserva"):
                 continue
             join_expr = "s.id=r.solicitud_id" if table == "solicitudes_reserva" else "s.id=r.solicitud_particular_id"
-            filters = ""
-            local = [start, end]
-            if rol == "propietario":
-                filters += " AND e.propietario_id=?"; local.append(propietario_id)
-            if estacionamiento_id:
-                filters += " AND e.identificador=?"; local.append(estacionamiento_id)
             rows = conn.execute(f"""SELECT s.estado,s.creada_en FROM {table} s
                 LEFT JOIN reservas r ON {join_expr}
                 LEFT JOIN estacionamientos e ON e.identificador=r.estacionamiento_id
-                WHERE s.creada_en >= ? AND s.creada_en < ? {filters}""", local).fetchall()
+                WHERE s.creada_en >= ? AND s.creada_en < ? {scope}""", [start, end, *params]).fetchall()
             created += len(rows)
             cancelled += sum(row['estado'] == 'cancelled' for row in rows)
         # Attribute monetary/finished-duration KPIs to reservations starting in the range.
@@ -180,14 +179,7 @@ def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_
         durations = [(datetime.fromisoformat(r['termino'])-datetime.fromisoformat(r['inicio'])).total_seconds()/3600 for r in finals]
         event_count = 0
         if "eventos_operacion" in tables:
-            event_scope = ""
-            event_params = [start, end]
-            if rol == "propietario":
-                event_scope += " AND (es.propietario_id=? OR er.propietario_id=?)"
-                event_params.extend((propietario_id, propietario_id))
-            if estacionamiento_id:
-                event_scope += " AND (es.identificador=? OR er.identificador=?)"
-                event_params.extend((estacionamiento_id, estacionamiento_id))
+            event_scope, event_params = _filtro_ambito(("es", "er"), rol, propietario_id, estacionamiento_id)
             event_count = conn.execute("""SELECT count(DISTINCT eo.id)
               FROM eventos_operacion eo
               LEFT JOIN estacionamientos es ON eo.entity_type='estacionamiento' AND es.identificador=eo.entity_id
@@ -196,7 +188,7 @@ def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_
               WHERE eo.registrado_en>=? AND eo.registrado_en<?
               AND (eo.evento LIKE '%recuperacion_propietario%' OR eo.evento LIKE '%contingencia%')
               AND (es.identificador IS NOT NULL OR er.identificador IS NOT NULL)""" + event_scope,
-              event_params).fetchone()[0]
+              [start, end, *event_params]).fetchone()[0]
         return {
             "utilizacion_pct": None if offered in (None, 0) or used is None else used/offered*100,
             "utilizacion_limitacion": ("Mide horas asignadas, no presencia física. "
@@ -207,7 +199,7 @@ def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_
             "duracion_promedio_horas": sum(durations)/len(durations) if durations else None,
             "tasa_cancelacion_pct": cancelled/created*100 if created else None,
             "contingencias": event_count, "capacidad_ofrecida_horas": offered,
-            "capacidad_reservada_horas": used, "capacidad_utilizada_horas": used,
+            "capacidad_reservada_horas": used,
             "reservas_por_estado": states,
             "ingresos_por_dia": income_by_day,
             "capacidad_por_dia": {day: {"Ofrecida (h)": offered_by_day.get(day, 0) if offer_complete else None,
@@ -225,6 +217,17 @@ def _es_sintetica(path):
             SELECT 1 FROM eventos_operacion WHERE entity_type='dataset' AND entity_id='entrega3'
               AND evento='historial_sintetico_generado' LIMIT 1
         ''').fetchone() is not None
+
+
+def _estacionamientos_visibles(path, rol, propietario_id):
+    """Identificadores que la identidad puede elegir en el filtro de estacionamiento."""
+    with closing(_lectura(path)) as conn:
+        if rol == 'propietario':
+            rows = conn.execute('SELECT identificador FROM estacionamientos WHERE propietario_id=? '
+                                'ORDER BY identificador', (propietario_id,)).fetchall()
+        else:
+            rows = conn.execute('SELECT identificador FROM estacionamientos ORDER BY identificador').fetchall()
+    return [row[0] for row in rows]
 
 
 def _ambito(identidad):
@@ -264,7 +267,12 @@ def dashboard(path, identidad, identidad_vigente, *, demo_local=False, generacio
         aviso('error', 'Esta cuenta no tiene acceso a Analítica.')
         return
     _, rol, propietario_id = ambito
-    sintetica = _es_sintetica(path)
+    error_consulta = 'No se pudo consultar Analítica. Revisa los filtros y vuelve a intentar.'
+    try:
+        sintetica = _es_sintetica(path)
+    except sqlite3.Error:
+        aviso('error', error_consulta)
+        return
     refresco_segundos = 5 if demo_local and sintetica else 30
 
     @st.fragment(run_every=refresco_segundos, key=f'analitica_{generacion}')
@@ -275,12 +283,11 @@ def dashboard(path, identidad, identidad_vigente, *, demo_local=False, generacio
         st.subheader('Dashboard operacional y económico', anchor=False)
         if sintetica:
             aviso('warning', 'Datos sintéticos de demostración; cuentas, operaciones e importes son ficticios.')
-        with closing(_lectura(path)) as conn:
-            if rol == 'propietario':
-                rows = conn.execute('SELECT identificador FROM estacionamientos WHERE propietario_id=? ORDER BY identificador',
-                                    (propietario_id,)).fetchall()
-            else:
-                rows = conn.execute('SELECT identificador FROM estacionamientos ORDER BY identificador').fetchall()
+        try:
+            visibles = _estacionamientos_visibles(path, rol, propietario_id)
+        except sqlite3.Error:
+            aviso('error', error_consulta)
+            return
         with tarjeta():
             filtros = st.grid(columns=3, min_column_width=200)
             with filtros.cell():
@@ -290,7 +297,7 @@ def dashboard(path, identidad, identidad_vigente, *, demo_local=False, generacio
             with filtros.cell():
                 modalidad = st.selectbox('Modalidad', ('Todas', 'B2C', 'B2B'), key='dash_modalidad')
             with filtros.cell():
-                espacio = st.selectbox('Estacionamiento', [None, *(row[0] for row in rows)],
+                espacio = st.selectbox('Estacionamiento', [None, *visibles],
                                       format_func=lambda valor: 'Todos' if valor is None else valor,
                                       key='dash_estacionamiento')
         if not isinstance(date_range, tuple) or len(date_range) != 2:
@@ -301,7 +308,7 @@ def dashboard(path, identidad, identidad_vigente, *, demo_local=False, generacio
             data = consultar_dashboard(path, desde, hasta, rol=rol, propietario_id=propietario_id,
                                        estacionamiento_id=espacio, modalidad=modalidad)
         except (ValueError, PermissionError, sqlite3.Error):
-            aviso('error', 'No se pudo consultar Analítica. Revisa los filtros y vuelve a intentar.')
+            aviso('error', error_consulta)
             return
         st.caption(f'Importes estimados, no pagos reales. Actualización automática cada {refresco_segundos} segundos.')
         metricas((
