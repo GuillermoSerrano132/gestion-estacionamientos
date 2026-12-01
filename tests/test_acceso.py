@@ -139,7 +139,9 @@ class AccesoTest(unittest.TestCase):
                     ['Solicitudes B2C pendientes', 'Solicitudes B2B pendientes',
                      'Autorizaciones pendientes', 'Convenios vigentes', 'Requieren intervención'],
                 )
-                self.assertEqual(self.app.radio(key='admin_nav').options,
+                opciones = self.app.radio(key='admin_nav').options
+                self.assertTrue(all(opcion.startswith(':material/') for opcion in opciones))
+                self.assertEqual([opcion.split(' ', 1)[1] for opcion in opciones],
                                  ['Resumen', 'Solicitudes particulares', 'Asignaciones', 'Validar acceso',
                                   'Historial', 'Solicitudes corporativas · B2B',
                                   'Empresas y convenios · B2B', 'Autorizaciones · B2B'])

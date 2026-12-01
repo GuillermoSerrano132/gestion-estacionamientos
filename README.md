@@ -1,4 +1,4 @@
-# Gestión Eficiente de Estacionamientos
+# Gestión de Estacionamientos
 
 Proyecto universitario colaborativo desarrollado en Python.
 
@@ -40,7 +40,7 @@ Las cuentas nuevas de cliente no requieren información empresarial. El rol admi
 
 ## Cómo ejecutar el proyecto
 
-Requiere Python 3.10 o superior. No necesita compilación.
+Requiere Python 3.11 o superior y Streamlit 1.67 o superior dentro de la serie 1.x. No necesita compilación.
 Desde la carpeta del proyecto:
 
 ```bash
@@ -99,10 +99,40 @@ Reservar. Puedes agregar una patente en el paso 2 sin perder el horario.
 Después del envío, consulta Mis reservas. Los cambios de esta sesión se reflejan
 con `st.rerun()` y una nueva lectura SQLite; si administración opera desde otra
 sesión, pulsa **Actualizar estados**. No se usa recarga completa del navegador
-ni caché de solicitudes. Administrador y propietario conservan sus interfaces.
+ni caché de solicitudes. Administrador y propietario tienen navegación lateral de
+gestión; el cliente, navegación superior. **Mi perfil** muestra la cuenta y permite
+cerrar sesión. El menú `⋮` de Streamlit permite elegir el tema claro, oscuro o del sistema.
 La implementación usa componentes nativos de Streamlit; la evaluación aislada
 de Ant Design no agrega dependencias al proyecto. Ejecuta las pruebas con
 `.venv/bin/python -m unittest discover -s tests -q`.
+
+## Developer Mode (solo local)
+
+No está habilitado en la ejecución normal. Empieza con una ruta nueva, distinta
+de la base operativa y de sus respaldos. Desde la raíz, ejecuta una vez por rol:
+
+```bash
+python -m scripts.preparar_desarrollo --db data/desarrollo_ui.sqlite3 --rol cliente --usuario qa.cliente --nombre 'Cliente de prueba'
+python -m scripts.preparar_desarrollo --db data/desarrollo_ui.sqlite3 --rol propietario --usuario qa.propietario --nombre 'Propietario de prueba'
+python -m scripts.preparar_desarrollo --db data/desarrollo_ui.sqlite3 --rol administrador --usuario qa.admin --nombre 'Administrador de prueba'
+```
+
+El comando pide la contraseña en la terminal sin mostrarla. Repetir la misma
+designación no cambia la cuenta ni su contraseña. Una base existente que no se
+haya preparado con esta utilidad se rechaza. Si solo quieres preparar la base
+vacía, indica únicamente `--db`.
+
+```bash
+ESTACIONAMIENTOS_DESARROLLO=1 ESTACIONAMIENTOS_DB=data/desarrollo_ui.sqlite3 \
+  python -m streamlit run main.py --server.address 127.0.0.1 --server.port 8502
+```
+
+Abre `http://127.0.0.1:8502` en tres pestañas y autentica una cuenta por rol
+desde **Cuenta de prueba**. En una sesión abierta, el selector está en **Mi perfil**.
+La contraseña real sigue siendo obligatoria. Cada pestaña mantiene su sesión,
+pero las tres comparten la misma base. No actives este modo en producción ni
+publiques el puerto mediante un proxy, túnel o reenvío; la aplicación no puede
+detectar un intermediario local que elimine sus cabeceras.
 
 La [matriz de trazabilidad](docs/matriz_trazabilidad_entrega2.md), el
 [banco de defensa](docs/banco_defensa_entrega2.md) y la

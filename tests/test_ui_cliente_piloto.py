@@ -59,6 +59,23 @@ class PilotoClienteTest(unittest.TestCase):
         self.assertEqual(self._rows("solicitudes_particulares")[0]["estado"], "cancelled")
         self.assertIn("Cancelada", " ".join(x.value for x in app.markdown))
 
+    def test_borrador_conserva_horario_al_volver_y_registrar_vehiculo(self):
+        from datetime import time
+        app = self.app()
+        app.button(key="piloto_siguiente_modalidad").click().run()
+        fecha = date.today() + timedelta(days=5)
+        app.date_input(key="piloto_fecha").set_value(fecha)
+        app.time_input(key="piloto_hora").set_value(time(12, 30))
+        app.button(key="piloto_volver_modalidad").click().run()
+        app.button(key="piloto_siguiente_modalidad").click().run()
+        self.assertEqual(app.date_input(key="piloto_fecha").value, fecha)
+        self.assertEqual(app.time_input(key="piloto_hora").value, time(12, 30))
+        app.text_input(key="piloto_nueva_patente").input("QA123QT")
+        app.button(key="piloto_guardar_vehiculo").click().run()
+        self.assertEqual(app.date_input(key="piloto_fecha").value, fecha)
+        self.assertEqual(app.time_input(key="piloto_hora").value, time(12, 30))
+        self.assertEqual(app.selectbox(key="piloto_vehiculo").options, ["QA123QT"])
+
     def test_otra_sesion_refleja_cancelacion_al_actualizar(self):
         from src.cliente import registrar_vehiculo, solicitar_reserva_particular, cancelar_solicitud_particular
         vehicle = registrar_vehiculo(self.actor, "CC234DD", path=self.db, idempotency_key="vehicle-remote")["id"]

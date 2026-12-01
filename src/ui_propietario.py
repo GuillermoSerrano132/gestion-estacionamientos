@@ -7,8 +7,19 @@ import streamlit as st
 from src.database import consultar_propietario, listar_estacionamientos
 from src.propietario import TIPOS, ValidacionError, cambiar_disponibilidad_autenticada, registrar_estacionamiento
 from src.propietario_b2b import ErrorParticipacion, configurar_participacion_corporativa, listar_participacion_corporativa
+from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, etiqueta, formulario,
+                          metricas, navegacion_lateral, paso, tabla, tarjeta, texto_plano, vacio)
 
 PAGINAS = ("Inicio", "Mis estacionamientos", "Gestionar disponibilidad", "Mis reservas", "Historial", "Participación corporativa")
+ICONOS = dict(zip(PAGINAS, ('home', 'local_parking', 'schedule', 'event_available', 'history', 'handshake')))
+DESCRIPCIONES = dict(zip(PAGINAS, (
+    'Controla los horarios que ofreces y consulta las reservas de tus espacios.',
+    'Registrar un espacio no habilita horarios automáticamente.',
+    'Libera o bloquea un horario en bloques de 30 minutos.',
+    'Consulta las reservas vigentes asociadas a tus estacionamientos.',
+    'Revisa operaciones y contingencias que afectaron tus espacios.',
+    'La participación en convenios es voluntaria. Activarla no libera horarios.',
+)))
 
 
 def _cambiar_paso(paso):
@@ -19,6 +30,7 @@ def _cambiar_paso(paso):
 def _iniciar_disponibilidad(accion):
     st.session_state["prop_wizard_step"] = 1
     st.session_state["prop_wizard_selected_action"] = accion
+    st.session_state.pop('prop_wizard_range', None)
     st.session_state["propietario_nav"] = "Gestionar disponibilidad"
 
 
@@ -31,9 +43,9 @@ def _nombre_estado_periodo(period):
     return "Disponible" if period["disponible"] else "Bloqueado"
 
 
-def _cuadricula(espacios, datos, fecha):
+def _cuadricula(espacios, datos, fecha, desde=0, hasta=24):
     starts = [datetime.combine(fecha, time(hour, minute))
-              for hour in range(6, 24) for minute in (0, 30)]
+              for hour in range(desde, hasta) for minute in (0, 30)]
     periods = {(row["estacionamiento_id"], row["inicio"]): row for row in datos["periodos"]}
     bookings = [row for row in datos["reservas"] if row["estado"] == "vigente"]
     rows = []
@@ -54,16 +66,11 @@ def _cuadricula(espacios, datos, fecha):
 
 def mostrar_propietario(usuario, path):
     """Renderiza las seis vistas leyendo SQLite en cada rerun."""
-    st.sidebar.caption("ESPACIO PROPIETARIO")
-    pagina = st.sidebar.radio("Navegación", PAGINAS, key="propietario_nav", label_visibility="collapsed")
-    st.sidebar.caption("Operación particular primero · participación B2B al final")
-    st.sidebar.caption("Fechas locales · bloques de 30 minutos")
-    st.caption("ESTACIONAMIENTOS  /  ESPACIO PROPIETARIO")
-    st.title(pagina)
+    pagina = navegacion_lateral('propietario', PAGINAS, ICONOS, key='propietario_nav')
+    encabezado(pagina, DESCRIPCIONES[pagina], contexto='Espacio propietario')
     if mensaje := st.session_state.pop("prop_mensaje", None):
-        st.success(mensaje)
-    if st.button("Actualizar estados", key="prop_actualizar"):
-        st.rerun()
+        aviso('success', texto_plano(mensaje))
+    actualizar('prop_actualizar')
 
     owner_id = usuario["propietario_id"]
     spaces = listar_estacionamientos(owner_id, path)
@@ -75,18 +82,16 @@ def mostrar_propietario(usuario, path):
         offers = sum(row["disponible"] == 1 for row in data["periodos"])
         participations = listar_participacion_corporativa(usuario["id"], path=path)
         active_participation = sum(row["estado"] == "activa" for row in participations)
-        columns = st.columns(4)
-        columns[0].metric("Estacionamientos", len(spaces))
-        columns[1].metric("Bloques disponibles", offers)
-        columns[2].metric("Reservas activas", len(active))
-        columns[3].metric("Participaciones activas", active_participation)
-        st.info("Liberar un horario lo ofrece para reservas. Bloquearlo lo retira de disponibilidad y puede requerir reubicar o cancelar reservas.")
-        quick = st.columns(2)
-        quick[0].button("Liberar disponibilidad", type="primary", on_click=_iniciar_disponibilidad, args=("Liberar",))
-        quick[1].button("Bloquear disponibilidad", on_click=_iniciar_disponibilidad, args=("Bloquear",))
+        metricas((("Estacionamientos", len(spaces)), ("Bloques disponibles", offers),
+                  ("Reservas activas", len(active)), ("Participaciones activas", active_participation)))
+        with tarjeta(width=640):
+            st.subheader('Gestiona tus horarios', anchor=False)
+            st.write('Liberar ofrece un horario para reservas. Bloquearlo lo retira y puede requerir reubicar o cancelar reservas.')
+            with st.container(horizontal=True):
+                st.button("Liberar disponibilidad", icon=':material/lock_open:', type="primary", on_click=_iniciar_disponibilidad, args=("Liberar",))
+                st.button("Bloquear disponibilidad", icon=':material/lock:', on_click=_iniciar_disponibilidad, args=("Bloquear",))
     elif pagina == "Mis estacionamientos":
-        st.write("Registrar un espacio no habilita horarios automáticamente.")
-        with st.form("prop_registro", clear_on_submit=True):
+        with formulario("prop_registro"):
             identifier = st.text_input("Nombre o identificador", placeholder="E01", max_chars=20, key="prop_nuevo_id")
             location = st.text_input("Ubicación", placeholder="Nivel -1 · Sector A", max_chars=200, key="prop_nueva_ubicacion")
             kind = st.selectbox("Características", TIPOS, format_func=lambda value: f"{value} · {('espacio estándar' if value == 'Estándar' else 'espacio accesible')} ")
@@ -100,25 +105,34 @@ def mostrar_propietario(usuario, path):
                 st.session_state["prop_mensaje"] = f"Estacionamiento {identifier.strip().upper()} registrado. Aún no tiene horarios liberados."
                 st.rerun()
         spaces = listar_estacionamientos(owner_id, path)
+        st.subheader('Espacios registrados', anchor=False)
         if spaces:
-            st.dataframe([{"Estacionamiento": row["identificador"], "Ubicación": row["ubicacion"], "Tipo": row["tipo"]} for row in spaces], hide_index=True, width="stretch")
+            if len(spaces) <= 6:
+                with st.grid(min_column_width=220):
+                    for row in spaces:
+                        with tarjeta():
+                            st.markdown(f"**{texto_plano(row['identificador'])}** · {texto_plano(row['tipo'])}")
+                            st.caption(texto_plano(row['ubicacion']))
+            with st.expander('Consultar en tabla', expanded=len(spaces) > 6, icon=':material/table_rows:'):
+                tabla([{"Estacionamiento": row["identificador"], "Ubicación": row["ubicacion"], "Tipo": row["tipo"]} for row in spaces])
         else:
-            st.info("Todavía no tienes estacionamientos. Registra uno para comenzar.")
+            vacio("Todavía no tienes estacionamientos. Registra uno para comenzar.")
     elif pagina == "Gestionar disponibilidad":
         step = st.session_state.get("prop_wizard_step", 1)
         names = ("Seleccionar estacionamiento", "Elegir operación", "Definir fecha y horario", "Revisar y confirmar")
-        st.progress(step / 4, text=f"Paso {step} de 4 · {names[step - 1]}")
-        st.caption("Puedes retroceder sin perder el avance actual.")
+        paso(step, names)
         if not spaces:
             st.info("Registra primero un estacionamiento en Mis estacionamientos.")
         elif step == 1:
             ids = [row["identificador"] for row in spaces]
-            st.selectbox("Estacionamiento", ids, key="prop_wizard_space")
+            previo = st.session_state.get('prop_wizard_selected_space')
+            st.selectbox("Estacionamiento", ids, index=ids.index(previo) if previo in ids else 0, key="prop_wizard_space", width=320)
             if st.button("Continuar", type="primary", key="prop_wiz_next1"):
                 st.session_state["prop_wizard_selected_space"] = st.session_state["prop_wizard_space"]
                 _cambiar_paso(2)
         elif step == 2:
-            st.radio("Operación", ["Liberar", "Bloquear"], horizontal=True, key="prop_wizard_action")
+            elegido = st.session_state.get('prop_wizard_selected_action')
+            st.radio("Operación", ["Liberar", "Bloquear"], index=int(elegido == 'Bloquear'), horizontal=True, key="prop_wizard_action")
             if st.session_state["prop_wizard_action"] == "Bloquear":
                 st.warning("Si hay reservas vigentes, el servicio intentará reubicarlas según las reglas actuales; sin alternativa podría cancelarlas y registrar la devolución que corresponda.")
             back, forward = st.columns(2)
@@ -129,11 +143,13 @@ def mostrar_propietario(usuario, path):
                 _cambiar_paso(3)
         elif step == 3:
             tomorrow = date.today() + timedelta(days=1)
-            st.date_input("Fecha", value=tomorrow, min_value=date.today(), key="prop_wizard_date")
-            st.date_input("Fecha de término", value=tomorrow, min_value=date.today(), key="prop_wizard_end_date")
-            left, right = st.columns(2)
-            left.time_input("Hora de inicio", value=time(9), step=1800, key="prop_wizard_start")
-            right.time_input("Hora de término", value=time(10), step=1800, key="prop_wizard_end")
+            previo_inicio, previo_fin = st.session_state.get('prop_wizard_range', (datetime.combine(tomorrow, time(9)), datetime.combine(tomorrow, time(10))))
+            with st.container(horizontal=True):
+                st.date_input("Fecha", value=max(previo_inicio.date(), date.today()), min_value=date.today(), key="prop_wizard_date", width=210)
+                st.date_input("Fecha de término", value=max(previo_fin.date(), date.today()), min_value=date.today(), key="prop_wizard_end_date", width=210)
+            with st.container(horizontal=True):
+                st.time_input("Hora de inicio", value=previo_inicio.time(), step=1800, key="prop_wizard_start", width=210)
+                st.time_input("Hora de término", value=previo_fin.time(), step=1800, key="prop_wizard_end", width=210)
             back, forward = st.columns(2)
             if back.button("Volver", key="prop_wiz_back3"):
                 _cambiar_paso(2)
@@ -154,8 +170,8 @@ def mostrar_propietario(usuario, path):
                 if st.button("Empezar de nuevo"):
                     _cambiar_paso(1)
             else:
-                with st.container(border=True):
-                    st.write(f"Operación: {action.lower()} disponibilidad de {space}")
+                with tarjeta(width=640):
+                    st.write(f"Operación: {action.lower()} disponibilidad de {texto_plano(space)}")
                     st.write(f"Período: {start:%d/%m/%Y %H:%M} → {end:%d/%m/%Y %H:%M}")
                     st.write("Bloquear puede afectar reservas existentes; liberar habilita únicamente este intervalo.")
                     st.info("El horario de término no se incluye. La operación respeta bloques de 30 minutos.")
@@ -172,7 +188,7 @@ def mostrar_propietario(usuario, path):
                         signature = f"{space}|{start.isoformat()}|{end.isoformat()}|{action}"
                         key, keys = _idempotency("prop_period_idempotency", signature)
                         try:
-                            result = cambiar_disponibilidad_autenticada(usuario["id"], space, start, end, action.lower(), path=path, idempotency_key=key)
+                            cambiar_disponibilidad_autenticada(usuario["id"], space, start, end, action.lower(), path=path, idempotency_key=key)
                         except ValidacionError as exc:
                             st.error(str(exc))
                         else:
@@ -180,33 +196,23 @@ def mostrar_propietario(usuario, path):
                             st.session_state["prop_wizard_step"] = 1
                             st.session_state.pop("prop_wizard_selected_space", None)
                             st.session_state.pop("prop_wizard_selected_action", None)
+                            st.session_state.pop('prop_wizard_range', None)
                             st.session_state.pop("prop_confirm_block", None)
                             st.session_state["prop_mensaje"] = f"Disponibilidad actualizada: {action.lower()} {space}."
                             st.rerun()
-        st.subheader("Vista horaria por estacionamiento")
-        chosen_date = st.date_input("Fecha para consultar", value=date.today(), key="prop_grid_date")
-        data = consultar_propietario(owner_id, path)
-        grid = _cuadricula(spaces, data, chosen_date)
-        st.caption("Disponible · Bloqueado · Reservado · Sin declarar (horario no ofrecido).")
-        if grid:
-            st.dataframe(grid, hide_index=True, width="stretch")
-        else:
-            st.info("Registra un estacionamiento para consultar sus horarios.")
+        _mostrar_cuadricula(spaces, data)
     elif pagina == "Mis reservas":
         current = [row for row in reservations if row["estado"] == "vigente"]
-        if current:
-            st.dataframe([{"Estacionamiento": row["estacionamiento_id"], "Inicio": row["inicio"], "Término": row["termino"], "Estado": "Activa"} for row in current], hide_index=True, width="stretch")
-        else:
-            st.info("No hay reservas vigentes en tus estacionamientos.")
+        tabla([{"Estacionamiento": row["estacionamiento_id"], "Inicio": row["inicio"], "Término": row["termino"], "Estado": "Activa"} for row in current],
+              vacio_texto='No hay reservas vigentes en tus estacionamientos.')
     elif pagina == "Participación corporativa":
-        st.write("Participar en convenios no libera automáticamente horarios. Cada período se ofrece por separado; la prioridad del propietario se conserva.")
         participations = listar_participacion_corporativa(usuario["id"], path=path)
         if participations:
-            st.dataframe([{"Estacionamiento": row["estacionamiento_id"], "Participación": "Activa" if row["estado"] == "activa" else "Inactiva", "Condiciones": row.get("condiciones", "")} for row in participations], hide_index=True, width="stretch")
+            tabla([{"Estacionamiento": row["estacionamiento_id"], "Participación": estado_texto(row["estado"]), "Condiciones": row.get("condiciones", "")} for row in participations])
         if not spaces:
             st.info("Registra un estacionamiento antes de configurar participación.")
         else:
-            with st.form("prop_participacion"):
+            with formulario("prop_participacion"):
                 ids = [row["identificador"] for row in spaces]
                 st.selectbox("Estacionamiento", ids, key="prop_b2b_space")
                 st.selectbox("Participación", ["activa", "inactiva"], key="prop_b2b_estado")
@@ -226,7 +232,20 @@ def mostrar_propietario(usuario, path):
                     st.session_state["prop_mensaje"] = f"Participación {state} guardada para {space}."
                     st.rerun()
     elif pagina == "Historial":
-        if data["historial"]:
-            st.dataframe([{"Fecha": row["fecha"], "Acción": row["accion"].replace("_", " ").capitalize(), "Estacionamiento": row["estacionamiento_id"], "Destino": row.get("destino_id"), "Período": f"{row.get('inicio') or ''} → {row.get('termino') or ''}", "Detalle": row["detalle"]} for row in data["historial"]], hide_index=True, width="stretch")
-        else:
-            st.info("Aún no hay operaciones registradas.")
+        tabla([{"Fecha": row["fecha"], "Acción": row["accion"].replace("_", " ").capitalize(), "Estacionamiento": row["estacionamiento_id"], "Destino": row.get("destino_id"), "Período": f"{row.get('inicio') or ''} → {row.get('termino') or ''}", "Detalle": row["detalle"]} for row in data["historial"]],
+              vacio_texto='Aún no hay operaciones registradas.')
+
+
+def _mostrar_cuadricula(spaces, data):
+    st.subheader('Vista horaria por estacionamiento', anchor=False)
+    if not spaces:
+        vacio('Registra un estacionamiento para consultar sus horarios.')
+        return
+    tramos = {'Día completo': (0, 24), 'Madrugada · 00–06 h': (0, 6), 'Mañana · 06–12 h': (6, 12),
+              'Tarde · 12–18 h': (12, 18), 'Noche · 18–24 h': (18, 24)}
+    with st.container(horizontal=True):
+        fecha = st.date_input('Fecha para consultar', value=date.today(), key='prop_grid_date', width=220)
+        tramo = st.selectbox('Tramo horario', tramos, key='prop_grid_tramo', width=240)
+    st.markdown(' · '.join(etiqueta(s) for s in ('Disponible', 'Bloqueado', 'Reservado', 'Sin declarar')))
+    st.caption('Sin declarar significa que el horario no se ha ofrecido. Desplaza la tabla o elige un tramo para ver menos columnas.')
+    tabla(_cuadricula(spaces, data, fecha, *tramos[tramo or 'Día completo']))

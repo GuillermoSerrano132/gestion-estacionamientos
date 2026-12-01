@@ -1,0 +1,143 @@
+"""Developer Mode: cuentas reales, proceso local y sesiones independientes."""
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import PropertyMock, patch
+
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from src.database import conexion, inicializar
+from src.usuarios import crear_usuario
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ModoDesarrolloTest(unittest.TestCase):
+    def setUp(self):
+        temporal = self.enterContext(tempfile.TemporaryDirectory())
+        self.db = Path(temporal) / 'desarrollo.sqlite3'
+        self.clave = secrets.token_urlsafe(18)
+        self.enterContext(patch.dict(os.environ, {'ESTACIONAMIENTOS_DB': str(self.db)}))
+        os.environ.pop('ESTACIONAMIENTOS_DESARROLLO', None)
+
+    def test_cli_no_aprovisiona_cuentas_con_entrada_redirigida(self):
+        resultado = subprocess.run(
+            [sys.executable, '-B', '-m', 'scripts.preparar_desarrollo', '--db', str(self.db),
+             '--rol', 'administrador', '--usuario', 'qa.cli', '--nombre', 'QA CLI'],
+            cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(resultado.returncode, 1)
+        self.assertIn('terminal interactiva', resultado.stderr)
+        self.assertFalse(self.db.exists())
+
+    def test_preparar_rechaza_base_existente_no_designada_sin_escribir(self):
+        from src.modo_desarrollo import preparar_base
+        inicializar(self.db)
+        antes = self.db.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'no fue preparada'):
+            preparar_base(self.db)
+        self.assertEqual(antes, self.db.read_bytes())
+
+    def test_aprovisionamiento_idempotente_y_colision_no_sobrescribe(self):
+        from src.modo_desarrollo import aprovisionar, cuentas_designadas, preparar_base
+        preparar_base(self.db)
+        preparar_base(self.db)
+        actor = aprovisionar(self.db, 'cliente', 'Cliente QA', 'qa.cliente', self.clave)
+        antes = self.db.read_bytes()
+        self.assertEqual(aprovisionar(self.db, 'cliente', 'Otro nombre', 'QA.CLIENTE',
+                                      secrets.token_urlsafe(18)), actor)
+        crear_usuario('Cuenta normal', 'normal.admin', self.clave, 'administrador', path=self.db)
+        antes_conflicto = self.db.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'ya existe'):
+            aprovisionar(self.db, 'administrador', 'Otro', 'normal.admin', self.clave)
+        with self.assertRaisesRegex(ValueError, 'ya existe'):
+            aprovisionar(self.db, 'administrador', 'Otro', 'qa.cliente', self.clave)
+        self.assertEqual(antes_conflicto, self.db.read_bytes())
+        self.assertEqual([(c['id'], c['nombre'], c['rol']) for c in cuentas_designadas(self.db)],
+                         [(actor, 'Cliente QA', 'cliente')])
+        self.assertNotEqual(antes, antes_conflicto)
+
+    def test_sin_activacion_no_hay_selector_ni_efecto_de_parametros(self):
+        from src.modo_desarrollo import preparar_base
+        preparar_base(self.db)
+        app = AppTest.from_file(str(ROOT / 'main.py'))
+        app.query_params.update({'dev': '1', 'usuario_id': '1', 'rol': 'administrador'})
+        app.run()
+        self.assertFalse(app.exception)
+        self.assertNotIn('usuario_id', app.session_state)
+        self.assertNotIn('dev_usuario', [s.key for s in app.selectbox])
+
+    def test_entorno_rechaza_configuraciones_invalidas_y_no_locales(self):
+        from src.modo_desarrollo import permitido, preparar_base
+        preparar_base(self.db)
+        for flag, bind, url, headers in (
+            ('yes', '127.0.0.1', 'http://localhost:8501', {}),
+            ('1', '0.0.0.0', 'http://localhost:8501', {}),
+            ('1', '127.0.0.1', 'https://externo.example', {}),
+            ('1', '127.0.0.1', 'http://localhost.externo.example', {}),
+            ('1', '127.0.0.1', None, {}),
+            ('1', '127.0.0.1', 'http://localhost:8501', {'X-Forwarded-Host': 'externo.example'}),
+        ):
+            with self.subTest(flag=flag, bind=bind, url=url, headers=headers):
+                self.assertFalse(permitido(self.db, flag=flag, bind=bind, url=url, headers=headers))
+        self.assertTrue(permitido(self.db, flag='1', bind='127.0.0.1',
+                                  url='http://localhost:8501', headers={'Host': 'localhost:8501'}))
+
+    def test_selector_autentica_limpia_y_aisla_tres_sesiones(self):
+        from src.modo_desarrollo import aprovisionar, preparar_base
+        preparar_base(self.db)
+        ids = {r: aprovisionar(self.db, r, f'QA {r}', f'qa.{r}', self.clave)
+               for r in ('cliente', 'administrador', 'propietario')}
+        extra = crear_usuario('Normal', 'qa.no_designada', self.clave, 'cliente', path=self.db)
+        self.enterContext(patch.dict(os.environ, {'ESTACIONAMIENTOS_DESARROLLO': '1'}))
+        self.enterContext(patch.object(type(st.context), 'url', new_callable=PropertyMock,
+                                       return_value='http://127.0.0.1:8501'))
+        self.enterContext(patch.object(type(st.context), 'ip_address', new_callable=PropertyMock,
+                                       return_value=None))
+        self.enterContext(patch('src.acceso.st.get_option', return_value='127.0.0.1'))
+
+        def app():
+            return AppTest.from_file(str(ROOT / 'main.py'), default_timeout=15).run()
+
+        def entrar(sesion, uid, clave):
+            sesion.selectbox(key='dev_usuario').set_value(uid)
+            sesion.text_input(key='dev_clave').set_value(clave)
+            sesion.button(key='FormSubmitter:dev_acceso-Validar cuenta').click().run()
+            self.assertFalse(sesion.exception)
+
+        sesiones = {rol: app() for rol in ids}
+        cliente = sesiones['cliente']
+        self.assertNotIn('qa.no_designada', ' '.join(cliente.selectbox(key='dev_usuario').options))
+        self.assertNotIn(extra, ids.values())
+        entrar(cliente, ids['administrador'], 'incorrecta')
+        self.assertNotIn('usuario_id', cliente.session_state)
+        for rol, sesion in sesiones.items():
+            entrar(sesion, ids[rol], self.clave)
+            self.assertEqual(sesion.session_state['usuario_id'], ids[rol])
+        cliente.switch_page('src/pages_cliente/reservar.py').run()
+        cliente.button(key='piloto_siguiente_modalidad').click().run()
+        self.assertEqual(cliente.session_state['piloto_paso'], 2)
+        cliente.session_state['piloto_idempotencia'] = {'firma': 'valor'}
+        entrar(cliente, ids['administrador'], 'incorrecta')
+        self.assertEqual(cliente.session_state['usuario_id'], ids['cliente'])
+        self.assertEqual(cliente.session_state['piloto_paso'], 2)
+        entrar(cliente, ids['propietario'], self.clave)
+        self.assertEqual(cliente.session_state['usuario_id'], ids['propietario'])
+        self.assertNotIn('piloto_paso', cliente.session_state)
+        self.assertNotIn('piloto_idempotencia', cliente.session_state)
+        self.assertEqual(cliente.radio(key='propietario_nav').value, 'Inicio')
+        cliente.button(key='cerrar_sesion').click().run()
+        self.assertNotIn('usuario_id', cliente.session_state)
+        for rol in ('propietario', 'administrador'):
+            self.assertEqual(sesiones[rol].session_state['usuario_id'], ids[rol])
+        with conexion(self.db, escritura=True) as conn:
+            conn.execute("UPDATE usuarios SET rol='cliente' WHERE id=?", (ids['administrador'],))
+        sesiones['administrador'].run()
+        self.assertNotIn('admin_nav', sesiones['administrador'].session_state)
+        self.assertEqual(sesiones['administrador'].session_state['usuario_rol'], 'cliente')
+        self.assertNotIn('qa.administrador', ' '.join(sesiones['administrador'].selectbox(key='dev_usuario').options))
