@@ -1,6 +1,7 @@
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+import json
 import os
 import re
 from pathlib import Path
@@ -128,6 +129,20 @@ class DashboardAnaliticoTest(unittest.TestCase):
         definiciones = " ".join(item.value for item in app.expander[0].markdown)
         for fuente in ("asignaciones_reserva", "historial", "solicitudes_particulares", "eventos_operacion"):
             self.assertIn(fuente, definiciones)
+        with patch.dict(os.environ, {"ESTACIONAMIENTOS_DB": str(self.db)}):
+            app.date_input(key="dash_fechas").set_value((date(2026, 5, 1), date(2026, 5, 31))).run()
+        self.assertEqual(len(app.exception), 0)
+        specs = [json.loads(chart.proto.spec) for chart in app.get("vega_lite_chart")]
+        # La base de prueba no tiene reservas vinculadas a solicitudes: ingresos queda en estado vacío.
+        self.assertIn("No hay importes atribuibles", "".join(item.proto.body for item in app.get("html")))
+        self.assertEqual(len(specs), 2)
+        for spec in specs:
+            titulos = {item["title"] for item in spec["encoding"]["tooltip"]}
+            self.assertFalse(titulos & {"value", "color"})
+        capacidad, estados = specs
+        self.assertEqual(capacidad["encoding"]["color"]["field"], "Serie")
+        self.assertEqual(capacidad["encoding"]["x"]["axis"]["format"], "%d/%m")
+        self.assertEqual(estados["encoding"]["y"]["field"], "Estado")
 
 
 if __name__ == "__main__":
