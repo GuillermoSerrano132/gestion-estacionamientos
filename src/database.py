@@ -202,11 +202,6 @@ def inicializar(path=DEFAULT_DB):
             conn.execute('INSERT INTO schema_migrations(version,applied_at) VALUES(2,?)', (datetime.now().isoformat(timespec='seconds'),))
 
 
-def listar_propietarios(path=DEFAULT_DB):
-    with conexion(path) as conn:
-        return [dict(row) for row in conn.execute("SELECT * FROM propietarios ORDER BY id")]
-
-
 def listar_estacionamientos(propietario_id, path=DEFAULT_DB):
     with conexion(path) as conn:
         return [dict(row) for row in conn.execute(
