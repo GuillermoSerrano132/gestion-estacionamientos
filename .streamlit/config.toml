@@ -42,6 +42,8 @@ blueBackgroundColor = "#EFF6FF"
 grayColor = "#475569"
 grayTextColor = "#475569"
 grayBackgroundColor = "#F1F5F9"
+# Series de gráficos: petróleo, turquesa y pizarra; contraste ≥ 3:1 sobre el fondo claro.
+chartCategoricalColors = ["#134E4A", "#0D9488", "#64748B"]
 
 [theme.light.sidebar]
 backgroundColor = "#E1EFEC"
@@ -74,6 +76,8 @@ blueBackgroundColor = "#172554"
 grayColor = "#E2E8F0"
 grayTextColor = "#E2E8F0"
 grayBackgroundColor = "#1E293B"
+# Mismo orden de series que en claro; contraste ≥ 3:1 sobre el fondo oscuro.
+chartCategoricalColors = ["#2DD4BF", "#0F766E", "#94A3B8"]
 
 [theme.dark.sidebar]
 backgroundColor = "#101F20"

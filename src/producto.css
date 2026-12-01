@@ -61,7 +61,8 @@
 }
 .ge-metrica { display: flex; flex-direction: column; gap: .6rem; }
 .ge-metrica dt { font-size: .86rem; font-weight: 620; line-height: 1.3; overflow-wrap: anywhere; }
-.ge-metrica dd { margin: 0; font-size: 2rem; line-height: 1.1; font-weight: 720; font-variant-numeric: tabular-nums; }
+/* margin-top: auto alinea los valores aunque la etiqueta ocupe dos líneas. */
+.ge-metrica dd { margin: auto 0 0; font-size: 2rem; line-height: 1.1; font-weight: 720; font-variant-numeric: tabular-nums; }
 .ge-icono { background: color-mix(in srgb, currentColor 10%, transparent); }
 .ge-vacio { display: flex; align-items: flex-start; gap: .8rem; background: color-mix(in srgb, currentColor 4%, transparent); }
 .ge-vacio p, .ge-reserva p { margin: 0; }

@@ -42,6 +42,8 @@ class HistorialEntrega3Test(unittest.TestCase):
                           AND a.inicio < min(b.termino, coalesce(b.fin_reasignacion,b.termino))
                           AND b.inicio < min(a.termino, coalesce(a.fin_reasignacion,a.termino)) LIMIT 1''').fetchone())
                 metricas.append(consultar_dashboard(path, corte-timedelta(days=90), corte-timedelta(days=1)))
+                # El resumen de la CLI usa el mismo criterio que el KPI Contingencias.
+                self.assertEqual(resultado['contingencias'], metricas[-1]['contingencias'])
                 antes = path.read_bytes()
                 with self.assertRaises(FileExistsError):
                     generar(path, as_of=corte)
