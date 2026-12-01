@@ -69,26 +69,33 @@ def normalizar_patente(valor):
     return patente, valida
 
 
-def _validar_sin_reserva_vehiculo_solapada(conn, vehiculo_id, inicio, termino):
-    """Evita que un vehículo quede solicitado o reservado en dos lugares a la vez."""
-    conflict = conn.execute(
-        """SELECT 1
-           FROM solicitudes_reserva s
+def vehiculo_con_reserva_solapada(conn, vehiculo_id, inicio, termino, *,
+                                  excluir_b2b_id=None, excluir_b2c_id=None):
+    """Indica si el vehículo tiene, en ese período, una solicitud B2B o B2C
+    pendiente o confirmada con reserva vigente (opcionalmente excluyendo una)."""
+    return conn.execute(
+        """SELECT 1 FROM solicitudes_reserva s
            LEFT JOIN reservas r ON r.solicitud_id=s.id
-           WHERE s.vehiculo_id=? AND s.inicio<? AND s.termino>?
+           WHERE s.vehiculo_id=? AND s.id<>COALESCE(?, -1)
+             AND s.inicio<? AND s.termino>?
              AND (s.estado='pending_assignment'
                   OR (s.estado='confirmed' AND r.estado='vigente'))
            UNION ALL
-           SELECT 1
-           FROM solicitudes_particulares s
+           SELECT 1 FROM solicitudes_particulares s
            LEFT JOIN reservas r ON r.solicitud_particular_id=s.id
-           WHERE s.vehiculo_id=? AND s.inicio<? AND s.termino>?
+           WHERE s.vehiculo_id=? AND s.id<>COALESCE(?, -1)
+             AND s.inicio<? AND s.termino>?
              AND (s.estado='pending_assignment'
                   OR (s.estado='confirmed' AND r.estado='vigente'))
            LIMIT 1""",
-        (vehiculo_id, termino, inicio, vehiculo_id, termino, inicio),
-    ).fetchone()
-    if conflict is not None:
+        (vehiculo_id, excluir_b2b_id, termino, inicio,
+         vehiculo_id, excluir_b2c_id, termino, inicio),
+    ).fetchone() is not None
+
+
+def _validar_sin_reserva_vehiculo_solapada(conn, vehiculo_id, inicio, termino):
+    """Evita que un vehículo quede solicitado o reservado en dos lugares a la vez."""
+    if vehiculo_con_reserva_solapada(conn, vehiculo_id, inicio, termino):
         raise ErrorCliente(
             "El vehículo ya tiene una solicitud pendiente o una reserva vigente "
             "que se cruza con ese período."
