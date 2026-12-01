@@ -12,7 +12,11 @@ from src.cliente import solicitar_reserva
 from src.administrador_reservas import (
     ErrorAdministrador,
     asignar_reserva,
+    listar_candidatos_asignacion,
+    listar_destinos_reasignacion,
     listar_estacionamientos_corporativos,
+    listar_eventos_operacion,
+    listar_nombres_clientes,
     reasignar_reserva,
     validar_acceso,
 )
@@ -252,6 +256,31 @@ class AdminReservasTest(unittest.TestCase):
         self.assertEqual([row["estacionamiento_id"] for row in listed], ["ACTIVE-1"])
         with self.assertRaises(ErrorAdministrador):
             listar_estacionamientos_corporativos(self.client, path=self.db)
+
+    def test_admin_read_previews_are_role_scoped(self):
+        self.add_spaces(["A-01"], owner_user=self.owner1)
+        self.add_spaces(["B-01"], owner_user=self.owner2)
+        start, end = self.start.isoformat(timespec="seconds"), self.end.isoformat(timespec="seconds")
+        request = self.request()
+        candidates = listar_candidatos_asignacion(self.admin, start, end, "B2B", path=self.db, ahora=self.now)
+        self.assertEqual(sorted(candidates), ["A-01", "B-01"])
+        assigned = asignar_reserva(self.admin, request["id"], path=self.db, ahora=self.now, idempotency_key="preview-assign")
+        other = "B-01" if assigned["estacionamiento_id"] == "A-01" else "A-01"
+        self.assertEqual(listar_candidatos_asignacion(self.admin, start, end, "B2B", path=self.db, ahora=self.now), [other])
+        self.assertEqual(listar_destinos_reasignacion(
+            self.admin, assigned["id"], assigned["estacionamiento_id"], start, end,
+            path=self.db, ahora=datetime(2030, 1, 2, 10, 15),
+        ), [other])
+        self.assertEqual(listar_nombres_clientes(self.admin, path=self.db), {self.client: "Cliente"})
+        self.assertEqual(listar_eventos_operacion(self.admin, path=self.db)[0]["evento"], "asignada")
+        for read in (
+            lambda: listar_candidatos_asignacion(self.client, start, end, "B2C", path=self.db),
+            lambda: listar_destinos_reasignacion(self.client, assigned["id"], other, start, end, path=self.db),
+            lambda: listar_nombres_clientes(self.client, path=self.db),
+            lambda: listar_eventos_operacion(self.client, path=self.db),
+        ):
+            with self.assertRaises(ErrorAdministrador):
+                read()
 
     def test_assignment_rolls_back_reservation_request_and_idempotency_on_audit_failure(self):
         self.add_spaces(["ROLLBACK-1"])
