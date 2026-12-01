@@ -12,7 +12,7 @@ from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, etiqueta,
                           metricas, navegacion_lateral, paso, tabla, tarjeta, texto_plano, vacio)
 
 PAGINAS = ("Inicio", "Mis estacionamientos", "Gestionar disponibilidad", "Mis reservas", "Historial", "Participación corporativa", "Analítica")
-ICONOS = dict(zip(PAGINAS, ('home', 'local_parking', 'schedule', 'event_available', 'history', 'handshake', 'analytics')))
+ICONOS = dict(zip(PAGINAS, ('home', 'local_parking', 'schedule', 'event_available', 'history', 'handshake', 'analytics'), strict=True))
 DESCRIPCIONES = dict(zip(PAGINAS, (
     'Controla los horarios que ofreces y consulta las reservas de tus espacios.',
     'Registrar un espacio no habilita horarios automáticamente.',
@@ -21,7 +21,7 @@ DESCRIPCIONES = dict(zip(PAGINAS, (
     'Revisa operaciones y contingencias que afectaron tus espacios.',
     'La participación en convenios es voluntaria. Activarla no libera horarios.',
     'Consulta la operación y las estimaciones de tus estacionamientos.',
-)))
+), strict=True))
 
 
 def _cambiar_paso(paso):

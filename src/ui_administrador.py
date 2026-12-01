@@ -15,7 +15,7 @@ PAGINAS = ("Resumen", "Solicitudes particulares", "Asignaciones", "Validar acces
            "Historial", "Solicitudes corporativas · B2B", "Empresas y convenios · B2B",
            "Autorizaciones · B2B", "Analítica")
 ICONOS = dict(zip(PAGINAS, ('dashboard', 'inbox', 'assignment', 'how_to_reg', 'history',
-                            'business_center', 'domain', 'verified_user', 'analytics')))
+                            'business_center', 'domain', 'verified_user', 'analytics'), strict=True))
 DESCRIPCIONES = dict(zip(PAGINAS, (
     'Prioriza las solicitudes pendientes y revisa las tareas que requieren intervención.',
     'Revisa las solicitudes sin convenio empresarial.',
@@ -26,7 +26,7 @@ DESCRIPCIONES = dict(zip(PAGINAS, (
     'Define empresas, vigencias, cupos y condiciones de los convenios.',
     'Registra las respuestas verificadas fuera de la aplicación.',
     'Consulta la operación y las estimaciones de todos los estacionamientos.',
-)))
+), strict=True))
 
 
 def _clave(*parts):
