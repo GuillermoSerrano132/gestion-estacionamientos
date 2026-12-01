@@ -6,10 +6,6 @@ from src.analitica_datos import (
     DEFINICIONES_KPI,
     _es_sintetica,
     _estacionamientos_visibles,
-    _filtro_ambito,
-    _horas_union,
-    _lectura,
-    _tables,
     consultar_dashboard,
 )
 
