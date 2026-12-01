@@ -73,9 +73,11 @@ def preparar(path):
         propietario_id = conn.execute(
             "SELECT id FROM propietarios WHERE usuario_id=?", (ids["propietario"],)
         ).fetchone()[0]
-    registrar_estacionamiento(
-        propietario_id, "DEMO-B2C-01", "Sector particular demostrativo", **opciones,
-    )
+    # Desde la entrega 3 el fixture ya crea DEMO-B2C-01; solo se registra si falta.
+    if base.get("estacionamiento_particular") != "DEMO-B2C-01":
+        registrar_estacionamiento(
+            propietario_id, "DEMO-B2C-01", "Sector particular demostrativo", **opciones,
+        )
     cambiar_disponibilidad_autenticada(
         ids["propietario"], "DEMO-B2C-01", inicio + timedelta(hours=2),
         inicio + timedelta(hours=5), "liberar", **opciones,
