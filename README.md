@@ -54,15 +54,6 @@ $env:ESTACIONAMIENTOS_DB = "data/practica.sqlite3"      # Windows PowerShell
 
 `unset ESTACIONAMIENTOS_DB` (o `Remove-Item Env:ESTACIONAMIENTOS_DB`) vuelve a la base habitual.
 
-### Datos ficticios de demostración (Entrega 2)
-
-```bash
-./.venv/bin/python -m src.demo_entrega2 --db data/practica.sqlite3
-ESTACIONAMIENTOS_DB=data/practica.sqlite3 ./.venv/bin/python -m streamlit run main.py
-```
-
-El comando pide usuario, nombre y una contraseña (12 a 128 caracteres) para cada rol. Carga dos estacionamientos, una empresa con convenio, un conductor con vehículo, solicitudes pendientes y una reserva vigente. No se ejecuta dos veces sobre la misma base.
-
 ### Administrador
 
 El registro público no permite elegir administrador. Créalo en la base seleccionada con:
@@ -142,7 +133,7 @@ src/
   modo_desarrollo.py        Opt-in local y designación de cuentas
   ui_comun.py, ui_cliente_piloto.py, ui_propietario.py, ui_administrador.py
   pages_cliente/            Páginas del cliente (inicio, reservar, mis_reservas, activos, convenios)
-  demo.py, demo_entrega2.py Datos ficticios de demostración
+  demo.py, demo_entrega2.py Cargadores opcionales de datos ficticios
 scripts/
   generar_historial_entrega3.py  Base sintética de 90 días
   preparar_desarrollo.py         Preparación de base para Developer Mode
@@ -158,7 +149,7 @@ La lógica de negocio vive en módulos independientes de Streamlit; las vistas `
 | --- | --- |
 | `data/estacionamientos.sqlite3` | Base habitual (se crea al iniciar). |
 | `data/dataset_estacionamientos.csv` | Historial de disponibilidad de 50 espacios (720 intervalos de 30 minutos; `1` libre, `0` ocupado). No habilita horarios en la página. |
-| Otras `*.sqlite3` | Bases de demostración o práctica que generes; `.gitignore` las excluye. |
+| Otras `*.sqlite3` | Bases de práctica o demostración que generes; `.gitignore` las excluye. |
 
 SQLite conserva cuentas, espacios, solicitudes, reservas e historial entre ejecuciones. Antes de la migración corporativa inicial de una base existente se crea una copia `*.pre-migration-1.sqlite3`; conserva respaldos antes de migrar datos importantes. Las rutas relativas se interpretan desde la carpeta donde ejecutas los comandos.
 
