@@ -61,6 +61,14 @@ def _actor(conn, actor_user_id):
         raise ErrorCliente("Se requiere una cuenta cliente.")
 
 
+def normalizar_patente(valor):
+    """Quita espacios y pasa a mayúsculas; un valor no textual se trata como ""."""
+    patente = re.sub(r"\s+", "", valor if isinstance(valor, str) else "").upper()
+    valida = bool(re.fullmatch(r"[A-Z0-9-]{1,12}", patente)
+                  and any(caracter.isalnum() for caracter in patente))
+    return patente, valida
+
+
 def _validar_sin_reserva_vehiculo_solapada(conn, vehiculo_id, inicio, termino):
     """Evita que un vehículo quede solicitado o reservado en dos lugares a la vez."""
     conflict = conn.execute(
@@ -240,10 +248,8 @@ def actualizar_conductor(actor_user_id, conductor_id, *, nombre=None, estado=Non
 def registrar_vehiculo(actor_user_id, patente, *, path=DEFAULT_DB, ahora=None,
                         idempotency_key):
     now = _ahora(ahora)
-    plate_source = patente if isinstance(patente, str) else ""
-    plate = re.sub(r"\s+", "", plate_source).upper()
-    if (not re.fullmatch(r"[A-Z0-9-]{1,12}", plate)
-            or not any(character.isalnum() for character in plate)):
+    plate, valid_plate = normalizar_patente(patente)
+    if not valid_plate:
         raise ErrorCliente("La patente debe contener letras o números y solo usar guiones como separador.")
     payload = {"patente": plate}
     with conexion(path, escritura=True) as conn:
@@ -286,9 +292,8 @@ def actualizar_vehiculo(actor_user_id, vehiculo_id, *, patente=None, estado=None
     now = _ahora(ahora)
     plate = None
     if patente is not None:
-        plate = re.sub(r"\s+", "", patente if isinstance(patente, str) else "").upper()
-        if (not re.fullmatch(r"[A-Z0-9-]{1,12}", plate)
-                or not any(character.isalnum() for character in plate)):
+        plate, valid_plate = normalizar_patente(patente)
+        if not valid_plate:
             raise ErrorCliente("La patente debe contener letras o números y solo usar guiones como separador.")
     if estado is not None and estado not in ("activo", "inactivo"):
         raise ErrorCliente("El estado del vehículo debe ser activo o inactivo.")
