@@ -1,14 +1,13 @@
 """Panel administrativo por tareas sobre los servicios de negocio existentes."""
 from datetime import date, datetime, time, timedelta
 import json
-import uuid
 
 import streamlit as st
 
 from src.database import conexion
 from src.dashboard_analitico import mostrar_analitica
-from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, fecha_corta, filtrar_estado,
-                          formulario, metricas, navegacion_lateral, paso, tabla, tarjeta,
+from src.ui_comun import (actualizar, aviso, clave_idempotencia, encabezado, estado_texto, fecha_corta,
+                          filtrar_estado, formulario, metricas, navegacion_lateral, paso, tabla, tarjeta,
                           texto_plano, vacio)
 
 PAGINAS = ("Resumen", "Solicitudes particulares", "Asignaciones", "Validar acceso",
@@ -31,8 +30,7 @@ DESCRIPCIONES = dict(zip(PAGINAS, (
 
 def _clave(*parts):
     signature = json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str)
-    keys = st.session_state.setdefault("admin_idempotencia", {})
-    return keys.setdefault(signature, uuid.uuid4().hex), signature
+    return clave_idempotencia("admin_idempotencia", signature)[0], signature
 
 
 def _execute(operation, signature, message, *, reset_assignment=False, reset_reassignment=False):

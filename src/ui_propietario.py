@@ -1,6 +1,5 @@
 """Experiencia de propietario alineada con el piloto del cliente."""
 from datetime import date, datetime, time, timedelta
-import uuid
 
 import streamlit as st
 
@@ -8,8 +7,9 @@ from src.database import consultar_propietario, listar_estacionamientos
 from src.dashboard_analitico import mostrar_analitica
 from src.propietario import TIPOS, ValidacionError, cambiar_disponibilidad_autenticada, registrar_estacionamiento
 from src.propietario_b2b import ErrorParticipacion, configurar_participacion_corporativa, listar_participacion_corporativa
-from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, etiqueta, formulario,
-                          metricas, navegacion_lateral, paso, tabla, tarjeta, texto_plano, vacio)
+from src.ui_comun import (actualizar, aviso, cambiar_paso, clave_idempotencia, encabezado, estado_texto,
+                          etiqueta, formulario, metricas, navegacion_lateral, paso, tabla, tarjeta,
+                          texto_plano, vacio)
 
 PAGINAS = ("Inicio", "Mis estacionamientos", "Gestionar disponibilidad", "Mis reservas", "Historial", "Participación corporativa", "Analítica")
 ICONOS = dict(zip(PAGINAS, ('home', 'local_parking', 'schedule', 'event_available', 'history', 'handshake', 'analytics'), strict=True))
@@ -24,11 +24,6 @@ DESCRIPCIONES = dict(zip(PAGINAS, (
 ), strict=True))
 
 
-def _cambiar_paso(paso):
-    st.session_state["prop_wizard_step"] = paso
-    st.rerun()
-
-
 def _iniciar_disponibilidad(accion):
     st.session_state["prop_wizard_step"] = 1
     st.session_state["prop_wizard_selected_action"] = accion
@@ -38,11 +33,6 @@ def _iniciar_disponibilidad(accion):
 
 def _ir_a(pagina):
     st.session_state['propietario_nav'] = pagina
-
-
-def _idempotency(namespace, signature):
-    keys = st.session_state.setdefault(namespace, {})
-    return keys.setdefault(signature, uuid.uuid4().hex), keys
 
 
 def _nombre_estado_periodo(period):
@@ -150,7 +140,7 @@ def mostrar_propietario(usuario, path):
             st.selectbox("Estacionamiento", ids, index=ids.index(previo) if previo in ids else 0, key="prop_wizard_space", width=320)
             if st.button("Continuar", type="primary", key="prop_wiz_next1"):
                 st.session_state["prop_wizard_selected_space"] = st.session_state["prop_wizard_space"]
-                _cambiar_paso(2)
+                cambiar_paso("prop_wizard_step", 2)
         elif step == 2:
             elegido = st.session_state.get('prop_wizard_selected_action')
             st.radio("Operación", ["Liberar", "Bloquear"], index=int(elegido == 'Bloquear'), horizontal=True, key="prop_wizard_action")
@@ -158,10 +148,10 @@ def mostrar_propietario(usuario, path):
                 st.warning("Si hay reservas vigentes, el servicio intentará reubicarlas según las reglas actuales; sin alternativa podría cancelarlas y registrar la devolución que corresponda.")
             back, forward = st.columns(2)
             if back.button("Volver", key="prop_wiz_back2"):
-                _cambiar_paso(1)
+                cambiar_paso("prop_wizard_step", 1)
             if forward.button("Continuar", type="primary", key="prop_wiz_next2"):
                 st.session_state["prop_wizard_selected_action"] = st.session_state["prop_wizard_action"]
-                _cambiar_paso(3)
+                cambiar_paso("prop_wizard_step", 3)
         elif step == 3:
             tomorrow = date.today() + timedelta(days=1)
             previo_inicio, previo_fin = st.session_state.get('prop_wizard_range', (datetime.combine(tomorrow, time(9)), datetime.combine(tomorrow, time(10))))
@@ -173,7 +163,7 @@ def mostrar_propietario(usuario, path):
                 st.time_input("Hora de término", value=previo_fin.time(), step=1800, key="prop_wizard_end", width=210)
             back, forward = st.columns(2)
             if back.button("Volver", key="prop_wiz_back3"):
-                _cambiar_paso(2)
+                cambiar_paso("prop_wizard_step", 2)
             if forward.button("Revisar", type="primary", key="prop_wiz_next3"):
                 start = datetime.combine(st.session_state["prop_wizard_date"], st.session_state["prop_wizard_start"])
                 end = datetime.combine(st.session_state["prop_wizard_end_date"], st.session_state["prop_wizard_end"])
@@ -181,7 +171,7 @@ def mostrar_propietario(usuario, path):
                     st.error("El término debe ser posterior al inicio y el período debe comenzar en el futuro.")
                 else:
                     st.session_state["prop_wizard_range"] = (start, end)
-                    _cambiar_paso(4)
+                    cambiar_paso("prop_wizard_step", 4)
         else:
             start, end = st.session_state.get("prop_wizard_range", (None, None))
             space = st.session_state.get("prop_wizard_selected_space")
@@ -189,7 +179,7 @@ def mostrar_propietario(usuario, path):
             if start is None or space not in [row["identificador"] for row in spaces]:
                 st.warning("La selección ya no está disponible. Reinicia el flujo.")
                 if st.button("Empezar de nuevo"):
-                    _cambiar_paso(1)
+                    cambiar_paso("prop_wizard_step", 1)
             else:
                 with tarjeta(width=640):
                     st.write(f"Operación: {action.lower()} disponibilidad de {texto_plano(space)}")
@@ -200,14 +190,14 @@ def mostrar_propietario(usuario, path):
                     st.checkbox("Confirmo que revisé las consecuencias del bloqueo", key="prop_confirm_block")
                 back, forward = st.columns(2)
                 if back.button("Editar horario", key="prop_wiz_back4"):
-                    _cambiar_paso(3)
+                    cambiar_paso("prop_wizard_step", 3)
                 label = "Confirmar liberación" if action == "Liberar" else "Confirmar bloqueo"
                 if forward.button(label, type="primary", key="prop_wiz_execute"):
                     if action == "Bloquear" and not st.session_state.get("prop_confirm_block"):
                         st.error("Confirma las consecuencias antes de bloquear.")
                     else:
                         signature = f"{space}|{start.isoformat()}|{end.isoformat()}|{action}"
-                        key, keys = _idempotency("prop_period_idempotency", signature)
+                        key, keys = clave_idempotencia("prop_period_idempotency", signature)
                         try:
                             cambiar_disponibilidad_autenticada(usuario["id"], space, start, end, action.lower(), path=path, idempotency_key=key)
                         except ValidacionError as exc:
@@ -243,7 +233,7 @@ def mostrar_propietario(usuario, path):
                 space = st.session_state["prop_b2b_space"]
                 state = st.session_state["prop_b2b_estado"]
                 signature = f"{space}|{state}|{conditions.strip()}"
-                key, keys = _idempotency("prop_participation_idempotency", signature)
+                key, keys = clave_idempotencia("prop_participation_idempotency", signature)
                 try:
                     configurar_participacion_corporativa(usuario["id"], space, state, conditions, path=path, idempotency_key=key)
                 except ErrorParticipacion as exc:
