@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from src.database import conexion, inicializar
-from src.propietario import ValidacionError, registrar_estacionamiento
+from src.propietario import ValidacionError
 from src.usuarios import crear_usuario
 
 

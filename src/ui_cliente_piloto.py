@@ -3,14 +3,13 @@ from datetime import date, datetime, time, timedelta
 import json
 import os
 from pathlib import Path
-import uuid
 
 import streamlit as st
 from src.database import DEFAULT_DB
 from src.usuarios import obtener_usuario
-from src.ui_comun import (actualizar, aviso, bienvenida_cliente, encabezado, estado_texto, etiqueta,
-                          filtrar_estado, formulario, metricas, paso as indicador, tarjeta,
-                          resumen_reserva, texto_plano, vacio)
+from src.ui_comun import (actualizar, aviso, bienvenida_cliente, cambiar_paso, clave_idempotencia,
+                          encabezado, estado_texto, etiqueta, fecha_corta, filtrar_estado, formulario,
+                          metricas, paso as indicador, tarjeta, resumen_reserva, texto_plano, vacio)
 
 from src.cliente import (
     ErrorCliente, actualizar_conductor, actualizar_vehiculo, cancelar_reserva,
@@ -38,10 +37,6 @@ def mostrar_actual(pagina):
     mostrar_pagina(pagina, usuario, path)
 
 
-def _fecha(valor):
-    return datetime.fromisoformat(valor).strftime("%d/%m/%Y · %H:%M")
-
-
 def _estado_reserva(row):
     if row["reserva_estado"] == "cancelada":
         return "Cancelada"
@@ -55,8 +50,7 @@ def _estado_reserva(row):
 def _accion(actor, path, nombre, argumentos, operacion):
     """Retiene la clave ante errores y la descarta tras una escritura correcta."""
     firma = json.dumps([actor, nombre, argumentos], default=str, ensure_ascii=False)
-    claves = st.session_state.setdefault("piloto_idempotencia", {})
-    clave = claves.setdefault(firma, uuid.uuid4().hex)
+    clave, claves = clave_idempotencia("piloto_idempotencia", firma)
     try:
         resultado = operacion(idempotency_key=clave)
     except ErrorCliente as exc:
@@ -69,11 +63,6 @@ def _accion(actor, path, nombre, argumentos, operacion):
 def _mensaje():
     if mensaje := st.session_state.pop("piloto_mensaje", None):
         aviso('success', mensaje)
-
-
-def _cambiar_paso(paso):
-    st.session_state["piloto_paso"] = paso
-    st.rerun()
 
 
 def mostrar_pagina(pagina, usuario, path):
@@ -118,7 +107,7 @@ def _inicio_cliente(usuario, path):
         if not confirmadas:
             vacio('Aún no tienes reservas confirmadas. Cuando administración asigne un espacio, lo verás aquí.')
         for tipo, row in confirmadas[:3]:
-            resumen_reserva(row['patente'], f"{_fecha(row['inicio'])} → {_fecha(row['termino'])}",
+            resumen_reserva(row['patente'], f"{fecha_corta(row['inicio'])} → {fecha_corta(row['termino'])}",
                             row['estacionamiento_id'] or 'Espacio asignado', tipo)
         if en_app:
             st.page_link('src/pages_cliente/mis_reservas.py', label='Ver mis reservas', icon=':material/arrow_forward:')
@@ -156,7 +145,7 @@ def _asistente_reserva(actor, path):
             st.info("Usa un convenio de empresa y una autorización externa activa para el conductor y vehículo elegidos.")
         if st.button("Continuar", type="primary", key="piloto_siguiente_modalidad"):
             borrador["modalidad"] = modalidad
-            _cambiar_paso(2)
+            cambiar_paso("piloto_paso", 2)
         return
     if paso == 2:
         modalidad = borrador["modalidad"]
@@ -206,7 +195,7 @@ def _asistente_reserva(actor, path):
         back, forward = st.columns(2)
         if back.button("Volver", key="piloto_volver_modalidad"):
             _guardar_horario(borrador)
-            _cambiar_paso(1)
+            cambiar_paso("piloto_paso", 1)
         if forward.button("Revisar solicitud", type="primary", key="piloto_siguiente_fecha"):
             inicio = datetime.combine(st.session_state["piloto_fecha"], st.session_state["piloto_hora"])
             if not vehiculos:
@@ -217,7 +206,7 @@ def _asistente_reserva(actor, path):
                 st.error("Elige una fecha y hora futuras.")
             else:
                 _guardar_horario(borrador)
-                _cambiar_paso(3)
+                cambiar_paso("piloto_paso", 3)
         return
     inicio = datetime.combine(borrador["fecha"], borrador["hora"])
     termino = inicio + timedelta(minutes=borrador["duracion"])
@@ -232,7 +221,7 @@ def _asistente_reserva(actor, path):
     if vehiculo is None or (modalidad != "Particular" and autorizacion is None):
         st.warning("El vehículo o la autorización ya no está disponible. Revisa tus datos antes de continuar.")
         if st.button("Volver a fecha y vehículo"):
-            _cambiar_paso(2)
+            cambiar_paso("piloto_paso", 2)
         return
     with tarjeta():
         st.write(f"Modalidad: {modalidad}")
@@ -246,10 +235,10 @@ def _asistente_reserva(actor, path):
     aviso('info', 'Después de enviar, la solicitud queda pendiente de asignación. Todavía no es una reserva confirmada.')
     back, forward = st.columns(2)
     if back.button("Editar fecha o vehículo", key="piloto_editar_reserva"):
-        _cambiar_paso(2)
+        cambiar_paso("piloto_paso", 2)
     if paso == 3:
         if forward.button("Continuar al envío", type="primary", key="piloto_siguiente_revision"):
-            _cambiar_paso(4)
+            cambiar_paso("piloto_paso", 4)
         return
     if forward.button("Enviar solicitud", type="primary", key="piloto_enviar"):
         args = [modalidad, vehiculo["id"], inicio.isoformat(), termino.isoformat(),
@@ -287,7 +276,7 @@ def _mis_reservas(actor, path):
         with tarjeta(width=640):
             st.markdown(f"**{texto_plano(row['patente'])}** · {etiqueta(estado)}")
             st.caption("Particular" if tipo == "particular" else f"Convenio · {texto_plano(row['empresa'])}")
-            st.markdown(f"{_fecha(row['inicio'])} → {_fecha(row['termino'])}")
+            st.markdown(f"{fecha_corta(row['inicio'])} → {fecha_corta(row['termino'])}")
             st.markdown(f"Estacionamiento: **{texto_plano(row['estacionamiento_id'] or 'Por asignar')}**")
             if row["estado"] == "pending_assignment":
                 motivo = st.text_input("Motivo para cancelar", max_chars=500,

@@ -3,8 +3,8 @@
 from datetime import datetime, timedelta
 import hashlib
 import json
-import re
 
+from src.cliente import normalizar_patente, vehiculo_con_reserva_solapada
 from src.database import DEFAULT_DB, conexion
 from src.equidad import ordenar_candidatos
 
@@ -89,25 +89,9 @@ def _validar_vehiculo_sin_otra_reserva(conn, vehiculo_id, inicio, termino,
                                        *, solicitud_b2b_id=None,
                                        solicitud_b2c_id=None):
     """Revalida solapamientos del vehículo al asignar solicitudes existentes."""
-    conflict = conn.execute(
-        """SELECT 1 FROM solicitudes_reserva s
-           LEFT JOIN reservas r ON r.solicitud_id=s.id
-           WHERE s.vehiculo_id=? AND s.id<>COALESCE(?, -1)
-             AND s.inicio<? AND s.termino>?
-             AND (s.estado='pending_assignment'
-                  OR (s.estado='confirmed' AND r.estado='vigente'))
-           UNION ALL
-           SELECT 1 FROM solicitudes_particulares s
-           LEFT JOIN reservas r ON r.solicitud_particular_id=s.id
-           WHERE s.vehiculo_id=? AND s.id<>COALESCE(?, -1)
-             AND s.inicio<? AND s.termino>?
-             AND (s.estado='pending_assignment'
-                  OR (s.estado='confirmed' AND r.estado='vigente'))
-           LIMIT 1""",
-        (vehiculo_id, solicitud_b2b_id, termino, inicio,
-         vehiculo_id, solicitud_b2c_id, termino, inicio),
-    ).fetchone()
-    if conflict is not None:
+    if vehiculo_con_reserva_solapada(conn, vehiculo_id, inicio, termino,
+                                     excluir_b2b_id=solicitud_b2b_id,
+                                     excluir_b2c_id=solicitud_b2c_id):
         raise ErrorAdministrador(
             "El vehículo ya tiene otra solicitud pendiente o reserva vigente "
             "que se cruza con ese período."
@@ -389,15 +373,6 @@ def reasignar_reserva(actor_user_id, reserva_id, estacionamiento_nuevo, motivo,
         return result
 
 
-def _normalize_plate(value):
-    if not isinstance(value, str):
-        return "", False
-    normalized = re.sub(r"\s+", "", value).upper()
-    valid = bool(re.fullmatch(r"[A-Z0-9-]{1,12}", normalized)
-                 and any(character.isalnum() for character in normalized))
-    return normalized, valid
-
-
 def listar_estacionamientos_corporativos(actor_user_id, *, path=DEFAULT_DB):
     """Devuelve únicamente destinos con adhesión corporativa activa."""
     with conexion(path) as conn:
@@ -411,6 +386,115 @@ def listar_estacionamientos_corporativos(actor_user_id, *, path=DEFAULT_DB):
         )]
 
 
+def listar_nombres_clientes(actor_user_id, *, path=DEFAULT_DB):
+    """Nombres de las cuentas cliente por id, para identificar solicitudes en el panel."""
+    with conexion(path) as conn:
+        _admin(conn, actor_user_id)
+        return {row["id"]: row["nombre"] for row in conn.execute(
+            "SELECT id,nombre FROM usuarios WHERE rol='cliente'",
+        )}
+
+
+def listar_eventos_operacion(actor_user_id, *, limite=200, path=DEFAULT_DB):
+    """Eventos de operación más recientes primero (solo lectura)."""
+    with conexion(path) as conn:
+        _admin(conn, actor_user_id)
+        return [dict(row) for row in conn.execute(
+            """SELECT entity_type,entity_id,evento,estado_anterior,estado_nuevo,registrado_en,payload
+               FROM eventos_operacion ORDER BY id DESC LIMIT ?""",
+            (limite,),
+        )]
+
+
+def listar_candidatos_asignacion(actor_user_id, inicio, termino, modalidad, *,
+                                 path=DEFAULT_DB, ahora=None):
+    """Vista previa de espacios elegibles, ordenados por equidad, antes de asignar.
+
+    B2B considera solo espacios con participación corporativa activa; B2C, todos.
+    Elegible: todos los bloques de 30 minutos disponibles y sin reserva vigente
+    solapada. La asignación real vuelve a validar todo en su propia transacción.
+    """
+    start = datetime.fromisoformat(inicio)
+    end = datetime.fromisoformat(termino)
+    start_value = start.isoformat(timespec="seconds")
+    end_value = end.isoformat(timespec="seconds")
+    blocks = _booking_blocks(start, end)
+    with conexion(path) as conn:
+        _admin(conn, actor_user_id)
+        if modalidad == "B2B":
+            ids = [row["estacionamiento_id"] for row in conn.execute(
+                """SELECT e.identificador AS estacionamiento_id FROM estacionamientos e
+                   JOIN participacion_corporativa p
+                     ON p.estacionamiento_id=e.identificador AND p.estado='activa'
+                   ORDER BY e.identificador""",
+            )]
+        else:
+            ids = [row[0] for row in conn.execute(
+                "SELECT identificador FROM estacionamientos ORDER BY identificador",
+            )]
+        eligible = []
+        for ident in ids:
+            conflict = conn.execute(
+                "SELECT 1 FROM reservas WHERE estacionamiento_id=? AND estado='vigente' AND inicio<? AND termino>? LIMIT 1",
+                (ident, end_value, start_value),
+            ).fetchone()
+            available = {row[0] for row in conn.execute(
+                "SELECT inicio FROM disponibilidad WHERE estacionamiento_id=? AND disponible=1 AND inicio>=? AND inicio<?",
+                (ident, start_value, end_value),
+            )}
+            if conflict is None and all(block in available for block in blocks):
+                eligible.append(ident)
+        owner_candidates = [dict(row) for row in conn.execute(
+            "SELECT identificador AS estacionamiento_id,propietario_id FROM estacionamientos WHERE identificador IN (%s)"
+            % (",".join("?" for _ in eligible) or "NULL"),
+            eligible,
+        )]
+        ranked = ordenar_candidatos(conn, owner_candidates, ahora or datetime.now().replace(microsecond=0))
+    return [row["estacionamiento_id"] for row in ranked]
+
+
+def listar_destinos_reasignacion(actor_user_id, reserva_id, estacionamiento_origen,
+                                 inicio, termino, *, path=DEFAULT_DB, ahora=None):
+    """Vista previa de destinos corporativos compatibles para reasignar una reserva.
+
+    Compatible: mismo tipo que el origen, bloques restantes disponibles desde el
+    bloque actual y sin otra reserva vigente solapada. ``reasignar_reserva``
+    vuelve a validar al ejecutar.
+    """
+    start = datetime.fromisoformat(inicio)
+    end = datetime.fromisoformat(termino)
+    now = ahora or datetime.now()
+    effective = max(start, now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0))
+    blocks = _booking_blocks(effective, end)
+    eligible = []
+    with conexion(path) as conn:
+        _admin(conn, actor_user_id)
+        destinations = [row["estacionamiento_id"] for row in conn.execute(
+            """SELECT e.identificador AS estacionamiento_id FROM estacionamientos e
+               JOIN participacion_corporativa p
+                 ON p.estacionamiento_id=e.identificador AND p.estado='activa'
+               ORDER BY e.identificador""",
+        )]
+        source = conn.execute(
+            "SELECT tipo FROM estacionamientos WHERE identificador=?", (estacionamiento_origen,),
+        ).fetchone()
+        for ident in destinations:
+            if ident == estacionamiento_origen:
+                continue
+            space = conn.execute("SELECT tipo FROM estacionamientos WHERE identificador=?", (ident,)).fetchone()
+            available = {row[0] for row in conn.execute(
+                "SELECT inicio FROM disponibilidad WHERE estacionamiento_id=? AND disponible=1", (ident,),
+            )}
+            conflict = conn.execute(
+                "SELECT 1 FROM reservas WHERE estacionamiento_id=? AND estado='vigente' AND id<>? AND inicio<? AND termino>? LIMIT 1",
+                (ident, reserva_id, termino, effective.isoformat(timespec="seconds")),
+            ).fetchone()
+            if (space and source and space[0] == source[0] and blocks
+                    and all(block in available for block in blocks) and conflict is None):
+                eligible.append(ident)
+    return eligible
+
+
 def validar_acceso(actor_user_id, reserva_id, conductor_id, patente_presentada,
                    *, path=DEFAULT_DB, ahora=None, idempotency_key):
     now = _iso(ahora, "Ahora")
@@ -419,7 +503,7 @@ def validar_acceso(actor_user_id, reserva_id, conductor_id, patente_presentada,
     raw_plate = patente_presentada if isinstance(patente_presentada, str) else ""
     if len(raw_plate) > 100:
         raise ErrorAdministrador("La patente presentada excede el tamaño permitido.")
-    plate, valid_plate = _normalize_plate(raw_plate)
+    plate, valid_plate = normalizar_patente(raw_plate)
     payload = {
         "reserva_id": reserva_id, "conductor_id": conductor_id,
         "patente_presentada": raw_plate,
@@ -476,7 +560,7 @@ def validar_acceso(actor_user_id, reserva_id, conductor_id, patente_presentada,
             (booking["valido_desde"] <= booking["inicio"] and auth_end_valid, "autorizacion_fuera_de_vigencia"),
             (booking["conductor_estado"] == "activo", "conductor_inactivo"),
             (booking["vehiculo_estado"] == "activo", "vehiculo_inactivo"),
-            (valid_plate and plate == _normalize_plate(booking["patente_registrada"])[0], "patente_no_coincide"),
+            (valid_plate and plate == normalizar_patente(booking["patente_registrada"])[0], "patente_no_coincide"),
         )
         for passed, failure_reason in checks:
             if not passed:

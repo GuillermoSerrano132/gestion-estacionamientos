@@ -1,5 +1,6 @@
 """Asignación y control de acceso para reservas particulares B2C."""
 
+from src.cliente import normalizar_patente
 from src.database import DEFAULT_DB, conexion
 from src.equidad import ordenar_candidatos
 from src.administrador_reservas import (
@@ -9,7 +10,6 @@ from src.administrador_reservas import (
     _event,
     _idempotency,
     _iso,
-    _normalize_plate,
     _save_idempotency,
     _validar_vehiculo_sin_otra_reserva,
     ErrorAdministrador,
@@ -133,7 +133,7 @@ def validar_acceso_particular(actor_user_id, reserva_id, patente_presentada, *,
     """Registra la decisión administrativa manual de acceso B2C por patente."""
     now = _iso(ahora, "Ahora")
     raw_plate = patente_presentada if isinstance(patente_presentada, str) else ""
-    plate, valid_plate = _normalize_plate(raw_plate)
+    plate, valid_plate = normalizar_patente(raw_plate)
     payload = {"reserva_id": reserva_id, "patente_presentada": raw_plate}
     operation = "validar_acceso_particular"
     with conexion(path, escritura=True) as conn:
@@ -159,7 +159,7 @@ def validar_acceso_particular(actor_user_id, reserva_id, patente_presentada, *,
         ).fetchone()
         allowed = (booking["estado"] == "vigente" and start <= current < end
                    and assignment is not None and booking["vehiculo_estado"] == "activo"
-                   and valid_plate and plate == _normalize_plate(booking["patente"])[0])
+                   and valid_plate and plate == normalizar_patente(booking["patente"])[0])
         reason = "validacion_correcta" if allowed else "reserva_vehiculo_o_patente_no_validos"
         result = {"id": reserva_id, "modalidad": "particular",
                   "resultado": "allowed" if allowed else "denied", "motivo": reason}
