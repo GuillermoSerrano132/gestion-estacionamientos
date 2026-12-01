@@ -1,0 +1,273 @@
+"""Consultas analíticas de solo lectura para el dashboard académico."""
+from contextlib import closing
+from datetime import date, datetime, timedelta
+import sqlite3
+
+
+def _tables(conn):
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def _horas_union(intervals, start, end):
+    """Une intervalos por estacionamiento y día, recortados al período."""
+    por_estacionamiento = {}
+    for station, inicio, termino in intervals:
+        lo = max(datetime.fromisoformat(inicio), start)
+        hi = min(datetime.fromisoformat(termino), end)
+        if hi > lo:
+            por_estacionamiento.setdefault(station, []).append((lo, hi))
+    por_dia = {}
+    for station, values in por_estacionamiento.items():
+        cursor = start
+        while cursor < end:
+            day_end = min(cursor.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1), end)
+            parts = sorted((max(lo, cursor), min(hi, day_end)) for lo, hi in values if lo < day_end and hi > cursor)
+            merged = []
+            for lo, hi in parts:
+                if merged and lo <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+                else:
+                    merged.append((lo, hi))
+            hours = sum((hi-lo).total_seconds() for lo, hi in merged) / 3600
+            por_dia[cursor.date().isoformat()] = por_dia.get(cursor.date().isoformat(), 0) + hours
+            cursor = day_end
+    return por_dia
+
+
+def consultar_dashboard(path, desde, hasta, *, rol="administrador", propietario_id=None,
+                        estacionamiento_id=None, modalidad="Todas"):
+    """Devuelve KPI y series; las fechas incluyen el día completo de hasta.
+
+    No atribuye disponibilidad legacy ni estados de solicitud como uso efectivo.
+    """
+    start_dt = datetime.combine(date.fromisoformat(str(desde)), datetime.min.time())
+    end_dt = datetime.combine(date.fromisoformat(str(hasta)), datetime.min.time()) + timedelta(days=1)
+    start, end = start_dt.isoformat(), end_dt.isoformat()
+    if end_dt <= start_dt:
+        raise ValueError("El rango de fechas no es válido.")
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    try:
+        tables = _tables(conn)
+        if rol == "propietario":
+            if propietario_id is None:
+                raise PermissionError("Se requiere el perfil propietario autenticado.")
+            scope = " AND e.propietario_id = ?"
+            params = [propietario_id]
+        elif rol == "administrador":
+            scope, params = "", []
+        else:
+            raise PermissionError("El dashboard requiere rol de administración o propietario.")
+        if estacionamiento_id:
+            scope += " AND e.identificador = ?"
+            params.append(estacionamiento_id)
+        offered = used = None
+        offered_by_day = used_by_day = {}
+        if "historial" in tables:
+            changes = conn.execute("""SELECT h.id,h.fecha,h.accion,h.estacionamiento_id,h.inicio,h.termino
+                FROM historial h JOIN estacionamientos e ON e.identificador=h.estacionamiento_id
+                WHERE h.accion IN ('liberar','bloquear') AND h.fecha < ?
+                  AND h.inicio < ? AND h.termino > ?""" + scope,
+                [end, end, start, *params]).fetchall()
+            latest_slots = {}
+            for row in changes:
+                slot = datetime.fromisoformat(row['inicio'])
+                finish = datetime.fromisoformat(row['termino'])
+                while slot < finish:
+                    key = (row['estacionamiento_id'], slot.isoformat())
+                    previous = latest_slots.get(key)
+                    if previous is None or (row['fecha'], row['id']) > (previous['fecha'], previous['id']):
+                        latest_slots[key] = row
+                    slot += timedelta(minutes=30)
+            offered_intervals = [
+                (station, slot, (datetime.fromisoformat(slot) + timedelta(minutes=30)).isoformat())
+                for (station, slot), event in latest_slots.items()
+                if event['accion'] == 'liberar'
+            ]
+            offered_by_day = _horas_union(offered_intervals, start_dt, end_dt)
+            offered = sum(offered_by_day.values())
+        offer_complete = True
+        if "disponibilidad" in tables:
+            missing_history = conn.execute("""SELECT 1
+                FROM disponibilidad d JOIN estacionamientos e ON e.identificador=d.estacionamiento_id
+                WHERE d.inicio>=? AND d.inicio<?""" + scope + """
+                  AND NOT EXISTS (SELECT 1 FROM historial h
+                    WHERE h.estacionamiento_id=d.estacionamiento_id
+                      AND h.accion IN ('liberar','bloquear') AND h.fecha<?
+                      AND h.inicio<=d.inicio AND h.termino>d.inicio)
+                LIMIT 1""", [start, end, *params, end]).fetchone()
+            offer_complete = missing_history is None
+            if not offer_complete:
+                offered = None
+        states = {}
+        modality_sql = ""
+        modality_params = []
+        if modalidad in ("B2C", "B2B"):
+            table = "solicitudes_particulares" if modalidad == "B2C" else "solicitudes_reserva"
+            if table not in tables:
+                modality_sql = " AND 1=0"
+            else:
+                join = "r.solicitud_particular_id=s.id" if modalidad == "B2C" else "r.solicitud_id=s.id"
+                modality_sql = f" AND EXISTS(SELECT 1 FROM {table} s WHERE {join})"
+        res = conn.execute(
+            """SELECT r.id,r.estado,r.inicio,r.termino,r.monto,r.solicitud_id,r.solicitud_particular_id,
+                      e.propietario_id,e.identificador
+               FROM reservas r JOIN estacionamientos e ON e.identificador=r.estacionamiento_id
+               WHERE r.inicio < ? AND r.termino > ?""" + scope + modality_sql,
+            [end, start, *params, *modality_params]).fetchall()
+        if "asignaciones_reserva" in tables:
+            assignment_filter = ""
+            assignment_values = [end, start]
+            if rol == "propietario":
+                assignment_filter += " AND e.propietario_id=?"; assignment_values.append(propietario_id)
+            if estacionamiento_id:
+                assignment_filter += " AND e.identificador=?"; assignment_values.append(estacionamiento_id)
+            if modalidad == "B2C":
+                assignment_filter += " AND r.solicitud_particular_id IS NOT NULL"
+            elif modalidad == "B2B":
+                assignment_filter += " AND r.solicitud_id IS NOT NULL"
+            assigned = conn.execute("""SELECT a.estacionamiento_id,a.inicio,
+                CASE WHEN a.fin_reasignacion IS NOT NULL AND a.fin_reasignacion<a.termino
+                     THEN a.fin_reasignacion ELSE a.termino END AS termino
+                FROM asignaciones_reserva a JOIN reservas r ON r.id=a.reserva_id
+                JOIN estacionamientos e ON e.identificador=a.estacionamiento_id
+                WHERE r.estado IN ('vigente','finalizada') AND a.inicio < ?
+                  AND (CASE WHEN a.fin_reasignacion IS NOT NULL AND a.fin_reasignacion<a.termino
+                            THEN a.fin_reasignacion ELSE a.termino END) > ?""" + assignment_filter,
+                [end, start, *assignment_values[2:]]).fetchall()
+            used_by_day = _horas_union(
+                [(row['estacionamiento_id'], row['inicio'], row['termino']) for row in assigned],
+                start_dt, end_dt)
+            used = sum(used_by_day.values())
+        else:
+            used = None
+        for r in res:
+            states[r['estado']] = states.get(r['estado'], 0) + 1
+        created = cancelled = 0
+        for table in ("solicitudes_reserva", "solicitudes_particulares"):
+            if table not in tables or (modalidad == "B2B" and table.endswith("particulares")) or (modalidad == "B2C" and table == "solicitudes_reserva"):
+                continue
+            join_expr = "s.id=r.solicitud_id" if table == "solicitudes_reserva" else "s.id=r.solicitud_particular_id"
+            filters = ""
+            local = [start, end]
+            if rol == "propietario":
+                filters += " AND e.propietario_id=?"; local.append(propietario_id)
+            if estacionamiento_id:
+                filters += " AND e.identificador=?"; local.append(estacionamiento_id)
+            rows = conn.execute(f"""SELECT s.estado,s.creada_en FROM {table} s
+                LEFT JOIN reservas r ON {join_expr}
+                LEFT JOIN estacionamientos e ON e.identificador=r.estacionamiento_id
+                WHERE s.creada_en >= ? AND s.creada_en < ? {filters}""", local).fetchall()
+            created += len(rows)
+            cancelled += sum(row['estado'] == 'cancelled' for row in rows)
+        # Attribute monetary/finished-duration KPIs to reservations starting in the range.
+        in_period = [r for r in res if start <= r['inicio'] < end]
+        # Only linked requests have an explicitly estimated amount; legacy reservations are unclassified.
+        amount = sum(int(r['monto']) for r in in_period if r['estado'] != 'cancelada'
+                     and (r['solicitud_id'] is not None or r['solicitud_particular_id'] is not None))
+        income_by_day = {}
+        for row in in_period:
+            if row['estado'] != 'cancelada' and (row['solicitud_id'] is not None or row['solicitud_particular_id'] is not None):
+                day = row['inicio'][:10]
+                income_by_day[day] = income_by_day.get(day, 0) + int(row['monto'])
+        finals = [r for r in in_period if r['estado'] == 'finalizada']
+        durations = [(datetime.fromisoformat(r['termino'])-datetime.fromisoformat(r['inicio'])).total_seconds()/3600 for r in finals]
+        event_count = 0
+        if "eventos_operacion" in tables:
+            event_scope = ""
+            event_params = [start, end]
+            if rol == "propietario":
+                event_scope += " AND (es.propietario_id=? OR er.propietario_id=?)"
+                event_params.extend((propietario_id, propietario_id))
+            if estacionamiento_id:
+                event_scope += " AND (es.identificador=? OR er.identificador=?)"
+                event_params.extend((estacionamiento_id, estacionamiento_id))
+            event_count = conn.execute("""SELECT count(DISTINCT eo.id)
+              FROM eventos_operacion eo
+              LEFT JOIN estacionamientos es ON eo.entity_type='estacionamiento' AND es.identificador=eo.entity_id
+              LEFT JOIN reservas r ON eo.entity_type='reserva' AND CAST(r.id AS TEXT)=eo.entity_id
+              LEFT JOIN estacionamientos er ON er.identificador=r.estacionamiento_id
+              WHERE eo.registrado_en>=? AND eo.registrado_en<?
+              AND (eo.evento LIKE '%recuperacion_propietario%' OR eo.evento LIKE '%contingencia%')
+              AND (es.identificador IS NOT NULL OR er.identificador IS NOT NULL)""" + event_scope,
+              event_params).fetchone()[0]
+        return {
+            "utilizacion_pct": None if offered in (None, 0) or used is None else used/offered*100,
+            "utilizacion_limitacion": ("Mide horas asignadas, no presencia física. "
+                + ("La disponibilidad incluye bloques sin historial completo; KPI no disponible."
+                   if not offer_complete else "Sin capacidad ofrecida registrada en el período.")),
+            "capacidad_cobertura_completa": offer_complete,
+            "ingresos_estimados": amount, "ingresos_unidad": "CLP estimados; no son pagos reales",
+            "duracion_promedio_horas": sum(durations)/len(durations) if durations else None,
+            "tasa_cancelacion_pct": cancelled/created*100 if created else None,
+            "contingencias": event_count, "capacidad_ofrecida_horas": offered,
+            "capacidad_reservada_horas": used, "capacidad_utilizada_horas": used,
+            "reservas_por_estado": states,
+            "ingresos_por_dia": income_by_day,
+            "capacidad_por_dia": {day: {"Ofrecida (h)": offered_by_day.get(day, 0) if offer_complete else None,
+                                         "Reservada (h)": used_by_day.get(day, 0)}
+                                  for day in sorted(set(offered_by_day) | set(used_by_day))},
+            "rango": {"desde": str(desde), "hasta": str(hasta)},
+        }
+    finally:
+        conn.close()
+
+
+def dashboard(path, *, rol, propietario_id=None, refresco_segundos=30):
+    """Vista Streamlit aislada; vuelve a consultar SQLite periódicamente."""
+    import streamlit as st
+
+    @st.fragment(run_every=refresco_segundos)
+    def _vista():
+        st.subheader("Dashboard operacional y económico")
+        with closing(sqlite3.connect(path)) as conn:
+            synthetic = ("eventos_operacion" in _tables(conn) and conn.execute("""SELECT 1 FROM eventos_operacion
+                WHERE entity_type='dataset' AND entity_id='entrega3'
+                  AND evento='historial_sintetico_generado' LIMIT 1""").fetchone())
+        if synthetic:
+            st.warning("Datos sintéticos de demostración; cuentas, operaciones e importes son ficticios.")
+        date_range = st.date_input("Período", value=(date.today()-timedelta(days=30), date.today()), key="dash_fechas")
+        if not isinstance(date_range, tuple) or len(date_range) != 2:
+            st.info("Selecciona una fecha inicial y una fecha final."); return
+        desde, hasta = date_range
+        modalidad = st.selectbox("Modalidad", ("Todas", "B2C", "B2B"), key="dash_modalidad")
+        with closing(sqlite3.connect(path)) as conn:
+            query = "SELECT identificador FROM estacionamientos"
+            values = []
+            if rol == "propietario":
+                query += " WHERE propietario_id=?"; values.append(propietario_id)
+            stations = [row[0] for row in conn.execute(query + " ORDER BY identificador", values)]
+        selected_station = st.selectbox("Estacionamiento", ["Todos", *stations], key="dash_estacionamiento")
+        try:
+            data = consultar_dashboard(path, desde, hasta, rol=rol, propietario_id=propietario_id,
+                estacionamiento_id=None if selected_station == "Todos" else selected_station,
+                modalidad=modalidad)
+        except (ValueError, PermissionError, sqlite3.Error) as exc:
+            st.error(f"No se pudo consultar el dashboard: {exc}"); return
+        st.caption(f"Importes estimados, no pagos reales. Actualización automática cada {refresco_segundos} segundos.")
+        cols = st.columns(5)
+        vals = (data['utilizacion_pct'], data['ingresos_estimados'], data['duracion_promedio_horas'], data['tasa_cancelacion_pct'], data['contingencias'])
+        labels = ("Utilización de capacidad reservada (%)", "Ingresos estimados (CLP)", "Duración programada finalizada (h)", "Cancelaciones (%)", "Contingencias")
+        for col,label,value in zip(cols,labels,vals): col.metric(label, "No disponible" if value is None else round(value,2))
+        st.caption("Utilización = horas de asignación válida / horas de capacidad ofrecida × 100. No representa presencia física.")
+        if data['utilizacion_pct'] is None: st.info(data['utilizacion_limitacion'])
+        import pandas as pd
+        st.subheader("Evolución de ingresos estimados")
+        if data['ingresos_por_dia']:
+            revenue = pd.Series(data['ingresos_por_dia']).sort_index().rename("CLP estimados")
+            revenue.index.name = "Fecha"
+            st.line_chart(revenue)
+        else: st.info("No hay importes atribuibles en el período seleccionado.")
+        st.subheader("Capacidad ofrecida y reservada")
+        if data['capacidad_por_dia']:
+            capacity = pd.DataFrame.from_dict(data['capacidad_por_dia'], orient="index").sort_index()
+            capacity.index.name = "Fecha"
+            if not data['capacidad_cobertura_completa']:
+                st.caption("Oferta histórica incompleta: sólo se muestran horas de reserva asignada; la serie de oferta no es comparable.")
+            st.bar_chart(capacity)
+        else: st.info("No hay eventos de oferta ni asignaciones válidas en el período.")
+        st.subheader("Distribución de reservas por estado")
+        if data['reservas_por_estado']: st.bar_chart(data['reservas_por_estado'])
+        else: st.info("No hay reservas en el período seleccionado.")
+        st.info("Decisión: revisar cancelaciones y contingencias para priorizar disponibilidad y reasignaciones; interpretar ingresos sólo como estimación contable.")
+    _vista()
