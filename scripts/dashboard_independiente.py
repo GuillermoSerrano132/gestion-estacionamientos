@@ -15,12 +15,11 @@ if str(ROOT) not in sys.path:
 from src.database import DEFAULT_DB
 from src.usuarios import autenticar, obtener_usuario
 from src.dashboard_analitico import dashboard
-from src.ui_comun import estilos_producto
+from src.ui_comun import MARCA, encabezado, estilos_producto
 
-st.set_page_config(page_title="Dashboard — Gestión de Estacionamientos", layout="wide")
+st.set_page_config(page_title=f"Analítica — {MARCA}", layout="wide")
 estilos_producto()
-st.title("Gestión de Estacionamientos")
-st.caption("Dashboard académico dinámico · importes estimados, sin pagos reales")
+encabezado("Analítica", "Dashboard operacional y económico de los estacionamientos autorizados.", contexto=MARCA)
 
 db_path = Path(os.environ.get("ESTACIONAMIENTOS_DB", "" )).expanduser() if os.environ.get("ESTACIONAMIENTOS_DB") else None
 if db_path is None:

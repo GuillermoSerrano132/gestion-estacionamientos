@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 import os
+import re
 from pathlib import Path
 from unittest.mock import patch
 
@@ -111,11 +112,22 @@ class DashboardAnaliticoTest(unittest.TestCase):
             app.text_input[1].set_value("Demo-password-123")
             app.button[0].click().run()
         self.assertEqual(len(app.exception), 0)
-        self.assertTrue(any("Dashboard operacional" in item.value for item in app.subheader))
+        self.assertEqual([item.value for item in app.title], ["Analítica"])
+        self.assertTrue(any("Dashboard operacional" in item.value for item in app.markdown))
         self.assertTrue(any("ingresos estimados" in item.value.lower() for item in app.subheader))
         self.assertTrue(any("Capacidad ofrecida y reservada" in item.value for item in app.subheader))
         self.assertTrue(any("Distribución de reservas por estado" in item.value for item in app.subheader))
         self.assertTrue(any("Datos sintéticos" in item.value for item in app.warning))
+        html = "".join(item.proto.body for item in app.get("html"))
+        self.assertIn('aria-label="Indicadores analíticos"', html)
+        self.assertEqual(re.findall(r"<dt>(.*?)</dt>", html), [
+            "Utilización de capacidad reservada (%)", "Ingresos estimados (CLP)",
+            "Duración promedio programada (h)", "Tasa de cancelación por cohorte (%)",
+            "Contingencias (eventos)"])
+        self.assertEqual([item.label for item in app.expander], ["Cómo se calculan los indicadores"])
+        definiciones = " ".join(item.value for item in app.expander[0].markdown)
+        for fuente in ("asignaciones_reserva", "historial", "solicitudes_particulares", "eventos_operacion"):
+            self.assertIn(fuente, definiciones)
 
 
 if __name__ == "__main__":
