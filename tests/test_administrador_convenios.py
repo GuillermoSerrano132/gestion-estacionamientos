@@ -11,7 +11,6 @@ from src.administrador_convenios import (
     crear_empresa,
     gestionar_convenio,
     listar_autorizaciones_pendientes,
-    listar_convenios,
     listar_empresas,
     registrar_confirmacion_empresa,
 )
