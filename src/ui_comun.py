@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from typing import Literal
 from urllib.parse import quote
+import uuid
 
 import streamlit as st
 
@@ -163,6 +164,20 @@ def filtrar_estado(filas, estado, *, key):
         return filas
     elegido = st.selectbox('Filtrar por estado', ('Todos', *opciones), key=key, width=280)
     return filas if elegido == 'Todos' else [fila for fila in filas if estado(fila) == elegido]
+
+
+def cambiar_paso(clave, paso):
+    """Fija el paso de un asistente guardado en session_state[clave] y vuelve a ejecutar."""
+    st.session_state[clave] = paso
+    st.rerun()
+
+
+def clave_idempotencia(espacio, firma):
+    """Devuelve la clave estable de una firma y el diccionario session_state[espacio] que la guarda.
+
+    La vista debe retirar la firma del diccionario tras una escritura correcta."""
+    claves = st.session_state.setdefault(espacio, {})
+    return claves.setdefault(firma, uuid.uuid4().hex), claves
 
 
 def actualizar(key):
