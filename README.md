@@ -1,8 +1,8 @@
-# Gestión Eficiente de Estacionamientos
+# Gestión eficiente de estacionamientos
 
 Proyecto universitario en Python y Streamlit para gestionar el uso temporal de estacionamientos particulares de un edificio residencial. El propietario ofrece horarios, el cliente solicita una reserva y el administrador asigna un espacio disponible.
 
-Admite reservas **particulares (B2C)** sin convenio y **corporativas (B2B)** mediante convenios con empresas. Una solicitud no confirma un espacio: debe ser asignada por administración. No se realizan pagos reales ni se abren barreras físicas.
+Admite reservas particulares (B2C) sin convenio y corporativas (B2B) mediante convenios con empresas. Una solicitud no confirma un espacio: debe ser asignada por administración. No se realizan pagos reales ni se abren barreras físicas.
 
 **Informe final (Entrega 3):** [docs/Informe_Final_Entrega_3.docx](docs/Informe_Final_Entrega_3.docx)
 
@@ -17,11 +17,11 @@ Admite reservas **particulares (B2C)** sin convenio y **corporativas (B2B)** med
 7. [Datos y respaldos](#7-datos-y-respaldos)
 8. [Pruebas](#8-pruebas)
 
-Los comandos se ejecutan en una terminal, desde la raíz del proyecto. La aplicación se abre en **http://localhost:8501**.
+Los comandos se ejecutan en una terminal, desde la raíz del proyecto. La aplicación se abre en `http://localhost:8501`.
 
 ## 1. Instalación
 
-Requiere **Python 3.11 o superior** (comprobado con 3.13). Las dependencias son `streamlit>=1.67,<2` y `pandas>=1.5.3,<4` (ver `requirements.txt`). Cada integrante crea su propio entorno virtual; no lo copies entre sistemas ni lo subas a Git.
+Requiere Python 3.11 o superior (comprobado con 3.13). Las dependencias son `streamlit>=1.67,<2` y `pandas>=1.5.3,<4` (ver `requirements.txt`). Cada integrante crea su propio entorno virtual; no lo copies entre sistemas ni lo subas a Git.
 
 **macOS / Linux:**
 
@@ -45,7 +45,7 @@ No hace falta activar el entorno: los comandos siguientes usan el intérprete de
 ./.venv/bin/python -m streamlit run main.py
 ```
 
-Abre **http://localhost:8501** y usa **Crear cuenta** (propietario o cliente) e **Iniciar sesión**. Detén el servidor con **Ctrl + C**. Por defecto se usa `data/estacionamientos.sqlite3`, que se crea al iniciar. Para usar otra base, define `ESTACIONAMIENTOS_DB`:
+Abre `http://localhost:8501` y usa **Crear cuenta** (propietario o cliente) e **Iniciar sesión**. Detén el servidor con `Ctrl + C`. Por defecto se usa `data/estacionamientos.sqlite3`, que se crea al iniciar. Para usar otra base, define `ESTACIONAMIENTOS_DB`:
 
 ```bash
 export ESTACIONAMIENTOS_DB="data/practica.sqlite3"      # macOS / Linux
@@ -69,7 +69,7 @@ Las cuentas de los tres roles deben estar en la misma base para interactuar.
 | Rol | Qué puede hacer |
 | --- | --- |
 | **Propietario** | Registrar estacionamientos, liberar o bloquear períodos (bloques de 30 minutos), activar la participación corporativa, consultar reservas e historial y ver la Analítica de sus espacios. Un bloqueo sobre una reserva vigente intenta reubicarla; sin alternativa compatible, la cancela con registro. |
-| **Cliente** | Navegación: Inicio, Reservar, Mis reservas, Vehículos y conductores, Convenios empresariales. Reservar guía por modalidad, fecha y vehículo, revisión y envío. Particular no requiere convenio; la modalidad empresarial exige una autorización externa activa. La solicitud queda *pendiente de asignación*. |
+| **Cliente** | Navegación: Inicio, Reservar, Mis reservas, Vehículos y conductores, Convenios empresariales. La vista Reservar guía paso a paso por modalidad, fecha, vehículo, revisión y envío. La modalidad particular no requiere convenio; la empresarial exige una autorización externa activa. La solicitud queda pendiente de asignación. |
 | **Administrador** | Asignar solicitudes B2C/B2B, reasignar reservas corporativas, validar ingresos, gestionar empresas, convenios y autorizaciones externas, y ver la Analítica de todos los espacios. |
 
 La empresa no tiene cuenta: su confirmación se recibe fuera del sistema y el administrador la registra. No hay cobro ni tarifa real; los importes del dashboard son estimaciones.
@@ -82,7 +82,7 @@ El dashboard de **Analítica** (operacional y económico) está en las vistas de
 ./.venv/bin/python -m scripts.generar_historial_entrega3 --db data/entrega3_demo.sqlite3 --seed 3082026
 ```
 
-Opciones: `--db` (obligatoria, ruta **inexistente**; el comando nunca sobrescribe archivos), `--as-of AAAA-MM-DD` (fecha de corte, hoy por defecto) y `--seed` (semilla del escenario). La contraseña de las tres cuentas ficticias se pide por terminal, sin eco. Se crean `demo3_admin`, `demo3_owner` y `demo3_cliente`, los espacios `D3-A` y `D3-B` y un caso de reubicación por bloqueo.
+Opciones: `--db` (obligatoria, ruta inexistente; el comando nunca sobrescribe archivos), `--as-of AAAA-MM-DD` (fecha de corte, hoy por defecto) y `--seed` (semilla del escenario). La contraseña de las tres cuentas ficticias se pide por terminal, sin eco. Se crean `demo3_admin`, `demo3_owner` y `demo3_cliente`, los espacios `D3-A` y `D3-B` y dos casos de contingencia por bloqueo (reubicación y luego cancelación). Usa `--as-of 2026-12-01` para reproducir las cifras del informe.
 
 Para explorarla con Developer Mode:
 
@@ -141,7 +141,7 @@ scripts/
 tests/                      Pruebas automáticas (unittest)
 ```
 
-La lógica de negocio vive en módulos independientes de Streamlit; las vistas `ui_*` solo presentan y delegan en esos servicios. El rol y el vínculo con el propietario provienen de la sesión autenticada, nunca de la URL ni de filtros.
+La lógica de negocio está separada en módulos independientes de Streamlit; las vistas `ui_*` solo presentan y delegan en esos servicios. El rol y el vínculo con el propietario se obtienen de la sesión autenticada, no de la URL ni de los filtros.
 
 ## 7. Datos y respaldos
 
@@ -155,7 +155,7 @@ SQLite conserva cuentas, espacios, solicitudes, reservas e historial entre ejecu
 
 ## 8. Pruebas
 
-La suite consta de **130 pruebas** (`unittest`) y usa bases temporales que elimina al terminar:
+La suite consta de 130 pruebas (`unittest`) y usa bases temporales que elimina al terminar:
 
 ```bash
 ESTACIONAMIENTOS_DB=/dev/null ./.venv/bin/python -B -m unittest discover -s tests -q
