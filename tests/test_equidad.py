@@ -114,12 +114,11 @@ class EquidadTest(unittest.TestCase):
 
     def test_insufficient_history_uses_observed_minutes_then_oldest_assignment(self):
         now = datetime(2025, 2, 1, 12)
-        cutoff = now - timedelta(days=30)
         with conexion(self.path, escritura=True) as conn:
             conn.execute("UPDATE schema_migrations SET applied_at=? WHERE version=1", ((now - timedelta(days=10)).isoformat(timespec='seconds'),))
             # No offer events: all owners are insufficient. C has no assignment,
             # A and B tie on minutes, so A's older assignment wins.
-            for ident, station, owner, days_ago in (
+            for ident, station, _owner, days_ago in (
                 (1, 'A1', 10, 5),
                 (2, 'B1', 20, 3),
             ):

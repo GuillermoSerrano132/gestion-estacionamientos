@@ -1,8 +1,10 @@
 import sqlite3
-from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
+import gc
+import warnings
+from contextlib import closing
 
 from src import database
 from src.database import conexion, inicializar
@@ -80,7 +82,7 @@ class MigracionCorporativaTest(unittest.TestCase):
         inicializar(self.db)
         backups=list(self.db.parent.glob(self.db.stem+'.pre-migration-1'+self.db.suffix))
         self.assertTrue(backups)
-        with closing(sqlite3.connect(backups[0])) as c:
+        with closing(sqlite3.connect(backups[0])) as c, c:
             self.assertEqual(c.execute('SELECT value FROM sentinel').fetchone()[0], 'old')
             self.assertEqual(c.execute('SELECT id FROM reservas WHERE id=7').fetchone()[0], 7)
         with conexion(self.db) as c:
@@ -89,6 +91,17 @@ class MigracionCorporativaTest(unittest.TestCase):
             self.assertEqual(c.execute("SELECT detalle FROM historial WHERE id=7").fetchone()[0], 'kept')
             self.assertEqual(c.execute("SELECT motivo FROM reembolsos WHERE id=7").fetchone()[0], 'kept')
             self.assertEqual(c.execute('PRAGMA foreign_key_check').fetchall(), [])
+
+    def test_inicializar_migracion_no_deja_conexion_sqlite_abierta(self):
+        with conexion(self.db) as conn:
+            conn.executescript(database.SCHEMA)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always', ResourceWarning)
+            inicializar(self.db)
+            gc.collect()
+        leaked = [item for item in caught if issubclass(item.category, ResourceWarning)
+                  and 'unclosed database' in str(item.message)]
+        self.assertEqual(leaked, [])
 
     def test_migration_preserves_an_existing_owner_name_at_seed_id(self):
         legacy_name = 'Benjamin Zamora'
@@ -106,7 +119,7 @@ class MigracionCorporativaTest(unittest.TestCase):
         with patch.object(database, 'CORPORATE_DDL', database.CORPORATE_DDL + ('CREATE TABLE broken (',)):
             with self.assertRaises(sqlite3.Error):
                 inicializar(self.db)
-        with closing(sqlite3.connect(self.db)) as c:
+        with closing(sqlite3.connect(self.db)) as c, c:
             self.assertIsNone(c.execute("SELECT 1 FROM sqlite_master WHERE name='empresas'").fetchone())
 
     def test_version_marcada_con_esquema_incompleto_se_respalda_y_no_se_acepta(self):
@@ -120,7 +133,7 @@ class MigracionCorporativaTest(unittest.TestCase):
             inicializar(self.db)
         backup = self.db.with_name(self.db.stem + '.pre-migration-1' + self.db.suffix)
         self.assertTrue(backup.exists())
-        with closing(sqlite3.connect(backup)) as c:
+        with closing(sqlite3.connect(backup)) as c, c:
             self.assertEqual(c.execute('SELECT nombre FROM empresas').fetchone()[0], 'Legacy partial')
 
 

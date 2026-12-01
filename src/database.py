@@ -165,7 +165,7 @@ def inicializar(path=DEFAULT_DB):
     path.parent.mkdir(parents=True, exist_ok=True)
     needs_migration = path.exists() and path.stat().st_size > 0
     if needs_migration:
-        with closing(sqlite3.connect(path)) as probe:
+        with closing(sqlite3.connect(path)) as probe, probe:
             probe.row_factory = sqlite3.Row
             applied = _migracion_corporativa_aplicada(probe)
         if not applied:
@@ -200,11 +200,6 @@ def inicializar(path=DEFAULT_DB):
                 conn.execute('ALTER TABLE reservas ADD COLUMN solicitud_particular_id INTEGER REFERENCES solicitudes_particulares(id)')
             conn.execute(PARTICULAR_DDL[3])
             conn.execute('INSERT INTO schema_migrations(version,applied_at) VALUES(2,?)', (datetime.now().isoformat(timespec='seconds'),))
-
-
-def listar_propietarios(path=DEFAULT_DB):
-    with conexion(path) as conn:
-        return [dict(row) for row in conn.execute("SELECT * FROM propietarios ORDER BY id")]
 
 
 def listar_estacionamientos(propietario_id, path=DEFAULT_DB):

@@ -12,7 +12,11 @@ from src.cliente import solicitar_reserva
 from src.administrador_reservas import (
     ErrorAdministrador,
     asignar_reserva,
+    listar_candidatos_asignacion,
+    listar_destinos_reasignacion,
     listar_estacionamientos_corporativos,
+    listar_eventos_operacion,
+    listar_nombres_clientes,
     reasignar_reserva,
     validar_acceso,
 )
@@ -92,28 +96,32 @@ class AdminReservasTest(unittest.TestCase):
             cursor += timedelta(minutes=30)
         return values
 
-    def request(self, number=1, start=None, end=None, *, separate_vehicle=False):
+    def request(self, number=1, start=None, end=None, *, distinct_vehicle=False):
         start = start or self.start
         end = end or self.end
-        vehicle = self.vehicle
-        if separate_vehicle:
-            # Concurrent customers need distinct vehicles; keep overlap validation active.
+        driver, vehicle = self.driver, self.vehicle
+        # Capacity stress cases model distinct authorized vehicles.
+        if distinct_vehicle:
             with conexion(self.db, escritura=True) as conn:
                 vehicle = conn.execute(
                     "INSERT INTO vehiculos(cliente_usuario_id,patente,estado,creado_en) VALUES(?,?,'activo',?)",
-                    (self.client, f"TEST{number}", self.now.isoformat(timespec="seconds")),
+                    (self.client, f"T{number:05d}", self.now.isoformat(timespec="seconds")),
+                ).lastrowid
+                driver = conn.execute(
+                    "INSERT INTO conductores(cliente_usuario_id,nombre,estado,creado_en) VALUES(?,?,'activo',?)",
+                    (self.client, f"Conductor {number}", self.now.isoformat(timespec="seconds")),
                 ).lastrowid
                 conn.execute(
                     """INSERT INTO autorizaciones_empresa
                        (convenio_id,conductor_id,vehiculo_id,estado,referencia_externa,registrado_por,
                         valido_desde,valido_hasta,creado_en,actualizado_en)
-                       SELECT convenio_id,conductor_id,?,estado,referencia_externa,registrado_por,
-                              valido_desde,valido_hasta,creado_en,actualizado_en
-                       FROM autorizaciones_empresa WHERE id=?""",
-                    (vehicle, self.authorization),
+                       VALUES(?,?,?,'active',?,?,?,?,?,?)""",
+                    (self.convenio, driver, vehicle, f"EXT-{number}", self.admin,
+                     "2030-01-01T00:00:00", "2030-02-01T00:00:00",
+                     self.now.isoformat(timespec="seconds"), self.now.isoformat(timespec="seconds")),
                 )
         return solicitar_reserva(
-            self.client, self.convenio, self.driver, vehicle, start, end,
+            self.client, self.convenio, driver, vehicle, start, end,
             path=self.db, ahora=self.now, idempotency_key=f"request-{number}",
         )
 
@@ -125,7 +133,7 @@ class AdminReservasTest(unittest.TestCase):
         self.add_spaces(["B-01"], owner_user=self.owner2)
         self.add_spaces(["A-01"], owner_user=self.owner1)
         request = self.request()
-        other_request = self.request(2, separate_vehicle=True)
+        other_request = self.request(2, distinct_vehicle=True)
         assigned = asignar_reserva(
             self.admin, request["id"], path=self.db, ahora=self.now,
             idempotency_key="assign-1",
@@ -184,7 +192,7 @@ class AdminReservasTest(unittest.TestCase):
         self.add_spaces(["CAP-1", "CAP-2", "CAP-3"], starts=cap_blocks)
         self.set_cap(1)
         first = self.request(1)
-        second = self.request(2, separate_vehicle=True)
+        second = self.request(2, distinct_vehicle=True)
         self.assertEqual(asignar_reserva(
             self.admin, first["id"], path=self.db, ahora=self.now, idempotency_key="cap-1",
         )["resultado"], "assigned")
@@ -248,6 +256,31 @@ class AdminReservasTest(unittest.TestCase):
         self.assertEqual([row["estacionamiento_id"] for row in listed], ["ACTIVE-1"])
         with self.assertRaises(ErrorAdministrador):
             listar_estacionamientos_corporativos(self.client, path=self.db)
+
+    def test_admin_read_previews_are_role_scoped(self):
+        self.add_spaces(["A-01"], owner_user=self.owner1)
+        self.add_spaces(["B-01"], owner_user=self.owner2)
+        start, end = self.start.isoformat(timespec="seconds"), self.end.isoformat(timespec="seconds")
+        request = self.request()
+        candidates = listar_candidatos_asignacion(self.admin, start, end, "B2B", path=self.db, ahora=self.now)
+        self.assertEqual(sorted(candidates), ["A-01", "B-01"])
+        assigned = asignar_reserva(self.admin, request["id"], path=self.db, ahora=self.now, idempotency_key="preview-assign")
+        other = "B-01" if assigned["estacionamiento_id"] == "A-01" else "A-01"
+        self.assertEqual(listar_candidatos_asignacion(self.admin, start, end, "B2B", path=self.db, ahora=self.now), [other])
+        self.assertEqual(listar_destinos_reasignacion(
+            self.admin, assigned["id"], assigned["estacionamiento_id"], start, end,
+            path=self.db, ahora=datetime(2030, 1, 2, 10, 15),
+        ), [other])
+        self.assertEqual(listar_nombres_clientes(self.admin, path=self.db), {self.client: "Cliente"})
+        self.assertEqual(listar_eventos_operacion(self.admin, path=self.db)[0]["evento"], "asignada")
+        for read in (
+            lambda: listar_candidatos_asignacion(self.client, start, end, "B2C", path=self.db),
+            lambda: listar_destinos_reasignacion(self.client, assigned["id"], other, start, end, path=self.db),
+            lambda: listar_nombres_clientes(self.client, path=self.db),
+            lambda: listar_eventos_operacion(self.client, path=self.db),
+        ):
+            with self.assertRaises(ErrorAdministrador):
+                read()
 
     def test_assignment_rolls_back_reservation_request_and_idempotency_on_audit_failure(self):
         self.add_spaces(["ROLLBACK-1"])
@@ -357,7 +390,7 @@ class AdminReservasTest(unittest.TestCase):
 
     def test_concurrent_assignments_do_not_overbook_the_last_space(self):
         self.add_spaces(["RACE-1"])
-        requests = [self.request(91), self.request(92, separate_vehicle=True)]
+        requests = [self.request(91), self.request(92, distinct_vehicle=True)]
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = [
                 executor.submit(
@@ -399,7 +432,7 @@ class AdminReservasTest(unittest.TestCase):
     def test_22_of_28_and_35_of_28_capacity_scenarios(self):
         self.add_spaces([f"S-{index:02d}" for index in range(28)])
         for count, expected in ((22, 22), (35, 28)):
-            requests = [self.request(1000 + count * 100 + i, separate_vehicle=True) for i in range(count)]
+            requests = [self.request(1000 + count * 100 + i, distinct_vehicle=True) for i in range(count)]
             assigned = 0
             for index, request in enumerate(requests):
                 result = asignar_reserva(
