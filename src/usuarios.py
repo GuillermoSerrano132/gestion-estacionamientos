@@ -59,6 +59,12 @@ def crear_usuario(nombre, nombre_usuario, password, rol='propietario', *, path=D
     No reclama perfiles antiguos ni modifica sus estacionamientos.
     Devuelve el ID de la cuenta. La base debe estar inicializada.
     """
+    alta = _datos_alta(nombre, nombre_usuario, password, rol)
+    with conexion(path, escritura=True) as conn:
+        return _insertar_cuenta(conn, *alta)
+
+
+def _datos_alta(nombre, nombre_usuario, password, rol):
     nombre_usuario = _nombre_usuario(nombre_usuario)
     if not isinstance(nombre, str) or not 1 <= len(nombre.strip()) <= 100:
         raise UsuarioError('El nombre debe tener entre 1 y 100 caracteres.')
@@ -66,17 +72,19 @@ def crear_usuario(nombre, nombre_usuario, password, rol='propietario', *, path=D
         raise UsuarioError('Selecciona un rol válido.')
     if not isinstance(password, str) or not 12 <= len(password) <= 128 or not password.strip():
         raise UsuarioError('La contraseña debe tener entre 12 y 128 caracteres y no estar vacía.')
-    password_hash = _hash_password(password)
-    with conexion(path, escritura=True) as conn:
-        if conn.execute('SELECT 1 FROM usuarios WHERE nombre_usuario = ?', (nombre_usuario,)).fetchone():
-            raise UsuarioError('Ese nombre de usuario ya existe.')
-        usuario_id = conn.execute(
-            'INSERT INTO usuarios(nombre, nombre_usuario, password_hash, rol) VALUES (?, ?, ?, ?)',
-            (nombre.strip(), nombre_usuario, password_hash, rol),
-        ).lastrowid
-        if rol == 'propietario':
-            conn.execute('INSERT INTO propietarios(nombre, usuario_id) VALUES (?, ?)',
-                         (nombre.strip(), usuario_id))
+    return nombre.strip(), nombre_usuario, _hash_password(password), rol
+
+
+def _insertar_cuenta(conn, nombre, nombre_usuario, password_hash, rol):
+    """Comparte el alta con operaciones internas que ya tienen una transacción."""
+    if conn.execute('SELECT 1 FROM usuarios WHERE nombre_usuario = ?', (nombre_usuario,)).fetchone():
+        raise UsuarioError('Ese nombre de usuario ya existe.')
+    usuario_id = conn.execute(
+        'INSERT INTO usuarios(nombre, nombre_usuario, password_hash, rol) VALUES (?, ?, ?, ?)',
+        (nombre, nombre_usuario, password_hash, rol),
+    ).lastrowid
+    if rol == 'propietario':
+        conn.execute('INSERT INTO propietarios(nombre, usuario_id) VALUES (?, ?)', (nombre, usuario_id))
     return usuario_id
 
 

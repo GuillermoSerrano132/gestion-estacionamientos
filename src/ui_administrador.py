@@ -6,10 +6,25 @@ import uuid
 import streamlit as st
 
 from src.database import conexion
+from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, filtrar_estado,
+                          formulario, metricas, navegacion_lateral, paso, tabla, tarjeta,
+                          texto_plano, vacio)
 
 PAGINAS = ("Resumen", "Solicitudes particulares", "Asignaciones", "Validar acceso",
            "Historial", "Solicitudes corporativas · B2B", "Empresas y convenios · B2B",
            "Autorizaciones · B2B")
+ICONOS = dict(zip(PAGINAS, ('dashboard', 'inbox', 'assignment', 'how_to_reg', 'history',
+                            'business_center', 'domain', 'verified_user')))
+DESCRIPCIONES = dict(zip(PAGINAS, (
+    'Prioriza las solicitudes pendientes y revisa las tareas que requieren intervención.',
+    'Revisa las solicitudes sin convenio empresarial.',
+    'Asigna espacios elegibles y resuelve contingencias de reservas corporativas.',
+    'Verifica el ingreso manualmente. No sustituye la autorización empresarial.',
+    'Consulta hasta los 200 eventos de operación más recientes.',
+    'Revisa las solicitudes vinculadas a convenios de empresa.',
+    'Define empresas, vigencias, cupos y condiciones de los convenios.',
+    'Registra las respuestas verificadas fuera de la aplicación.',
+)))
 
 
 def _clave(*parts):
@@ -22,7 +37,7 @@ def _execute(operation, signature, message, *, reset_assignment=False, reset_rea
     try:
         result = operation()
     except (ValueError, PermissionError) as exc:
-        st.error(str(exc))
+        aviso('error', texto_plano(exc))
         return None
     except Exception:
         st.error("No se pudo completar la operación. Revisa la selección y vuelve a intentar.")
@@ -36,7 +51,9 @@ def _execute(operation, signature, message, *, reset_assignment=False, reset_rea
         st.session_state["admin_reassign_step"] = 1
         for key in ("admin_reassign_selected", "admin_reassign_destination_value", "admin_reassign_reason_value"):
             st.session_state.pop(key, None)
-    st.session_state["admin_mensaje"] = message(result) if callable(message) else message
+    nivel = ('warning' if result and (result.get('status') == 'no_space' or result.get('resultado') == 'denied')
+             else 'success')
+    st.session_state["admin_mensaje"] = (nivel, message(result) if callable(message) else message)
     st.rerun()
 
 
@@ -107,15 +124,11 @@ def mostrar_administrador(usuario, path):
     from src.administrador_reservas import asignar_reserva, listar_estacionamientos_corporativos, reasignar_reserva, validar_acceso
 
     actor = usuario["id"]
-    page = st.sidebar.radio("Navegación", PAGINAS, key="admin_nav", label_visibility="collapsed")
-    st.sidebar.caption("ESPACIO ADMINISTRADOR")
-    st.sidebar.caption("Operación particular primero · convenios B2B al final")
-    st.caption("ESTACIONAMIENTOS  /  ADMINISTRACIÓN")
-    st.title(page)
+    page = navegacion_lateral('administrador', PAGINAS, ICONOS, key='admin_nav')
+    encabezado(page, DESCRIPCIONES[page], contexto='Espacio administrador')
     if message := st.session_state.pop("admin_mensaje", None):
-        st.success(message)
-    if st.button("Actualizar estados", key="admin_actualizar"):
-        st.rerun()
+        aviso(message[0], texto_plano(message[1]))
+    actualizar('admin_actualizar')
 
     b2b = listar_solicitudes_reserva(actor, path=path)
     b2c = listar_solicitudes_particulares_admin(actor, path=path)
@@ -132,26 +145,28 @@ def mostrar_administrador(usuario, path):
         today = date.today().isoformat()
         current_agreements = [row for row in agreements if row["estado"] == "vigente" and row["vigente_desde"][:10] <= today < row["vigente_hasta"][:10]]
         intervention_count = sum(not _candidatos(actor, path, row, kind) for kind, rows in (("B2B", pending_b2b), ("B2C", pending_b2c)) for row in rows)
-        cols = st.columns(5)
-        for col, label, value in zip(cols, ("Solicitudes B2C pendientes", "Solicitudes B2B pendientes", "Autorizaciones pendientes", "Convenios vigentes", "Requieren intervención"), (len(pending_b2c), len(pending_b2b), len(auths), len(current_agreements), intervention_count)):
-            col.metric(label, value)
-        st.info("Revisa primero solicitudes pendientes. La asignación conserva el orden de prioridad definido por el servicio.")
-        quick = st.columns(2)
-        quick[0].button("Revisar solicitudes", type="primary", on_click=_go_to_page, args=("Solicitudes particulares",))
-        quick[1].button("Gestionar asignaciones", on_click=_go_to_page, args=("Asignaciones",))
+        metricas(zip(("Solicitudes B2C pendientes", "Solicitudes B2B pendientes", "Autorizaciones pendientes", "Convenios vigentes", "Requieren intervención"),
+                     (len(pending_b2c), len(pending_b2b), len(auths), len(current_agreements), intervention_count)))
+        with tarjeta(width=640):
+            st.subheader('Bandeja de trabajo', anchor=False)
+            st.write('Revisa primero las solicitudes particulares. La asignación conserva el orden de prioridad vigente.')
+            with st.container(horizontal=True):
+                st.button("Revisar solicitudes", type="primary", icon=':material/inbox:', on_click=_go_to_page, args=("Solicitudes particulares",))
+                st.button("Gestionar asignaciones", icon=':material/assignment:', on_click=_go_to_page, args=("Asignaciones",))
     elif page in ("Solicitudes particulares", "Solicitudes corporativas · B2B"):
-        if page == "Solicitudes corporativas · B2B":
-            st.subheader("Solicitudes por convenio (B2B)")
-            if b2b:
-                st.dataframe([{"Cliente": row.get("cliente_nombre", f"Cuenta {row['cliente_usuario_id']}"), "Empresa": row.get("empresa_nombre", ""), "Modalidad": "Convenio B2B", "Vehículo": row.get("patente", ""), "Fecha y horario": f"{_friendly_date(row['inicio'])} → {_friendly_date(row['termino'])}", "Estado": row["estado"]} for row in b2b], hide_index=True, width="stretch")
-            else:
-                st.info("No hay solicitudes B2B.")
-        if page == "Solicitudes particulares":
-            st.subheader("Solicitudes particulares (B2C)")
-            if b2c:
-                st.dataframe([{"Cliente": row["cliente_nombre"], "Modalidad": "Particular B2C", "Vehículo": row["patente"], "Fecha y horario": f"{_friendly_date(row['inicio'])} → {_friendly_date(row['termino'])}", "Estado": row["estado"]} for row in b2c], hide_index=True, width="stretch")
-            else:
-                st.info("No hay solicitudes B2C.")
+        corporativa = page == 'Solicitudes corporativas · B2B'
+        filas = []
+        for row in b2b if corporativa else b2c:
+            fila = {'Cliente': row.get('cliente_nombre', f"Cuenta {row['cliente_usuario_id']}")}
+            if corporativa:
+                fila['Empresa'] = row.get('empresa_nombre', '')
+            fila.update({'Modalidad': 'Convenio B2B' if corporativa else 'Particular B2C',
+                         'Vehículo': row.get('patente', ''),
+                         'Fecha y horario': f"{_friendly_date(row['inicio'])} → {_friendly_date(row['termino'])}",
+                         'Estado': estado_texto(row['estado'])})
+            filas.append(fila)
+        filas = filtrar_estado(filas, lambda fila: fila['Estado'], key='admin_cola_b2b' if corporativa else 'admin_cola_b2c')
+        tabla(filas, vacio_texto='No hay solicitudes para mostrar en esta modalidad.')
         if pending_b2b or pending_b2c:
             st.caption("Las solicitudes pendientes se gestionan en Asignaciones.")
             st.button("Ir a asignaciones", type="primary", on_click=_go_to_page, args=("Asignaciones",))
@@ -160,11 +175,11 @@ def mostrar_administrador(usuario, path):
         st.subheader("Asignar una solicitud")
         pending_items = [("B2C", row) for row in pending_b2c] + [("B2B", row) for row in pending_b2b]
         if not pending_items:
-            st.info("No hay solicitudes pendientes de asignación.")
+            vacio("No hay solicitudes pendientes de asignación.")
         else:
             step = st.session_state.get("admin_assign_step", 1)
             labels = ("Seleccionar solicitud", "Consultar espacios compatibles", "Confirmar criterio de asignación", "Revisar y ejecutar")
-            st.progress(step / 4, text=f"Paso {step} de 4 · {labels[step - 1]}")
+            paso(step, labels)
             request_by_key = {f"{kind}:{row['id']}": (kind, row) for kind, row in pending_items}
             if step == 1:
                 selection = st.selectbox("Solicitud pendiente", list(request_by_key), format_func=lambda key: f"{request_by_key[key][1].get('cliente_nombre', 'Cliente')} · {request_by_key[key][1].get('patente', 'Vehículo')} · {request_by_key[key][0]} · {_friendly_date(request_by_key[key][1]['inicio'])}", key="admin_assign_selection")
@@ -213,7 +228,7 @@ def mostrar_administrador(usuario, path):
                 if item:
                     kind, row = item
                     eligible = st.session_state.get("admin_assign_eligible", [])
-                    st.container(border=True).write(f"{kind} · {row.get('cliente_nombre', 'Cliente')} · {row.get('patente', '')} · {_friendly_date(row['inicio'])} → {_friendly_date(row['termino'])}")
+                    tarjeta(width=640).text(f"{kind} · {row.get('cliente_nombre', 'Cliente')} · {row.get('patente', '')} · {_friendly_date(row['inicio'])} → {_friendly_date(row['termino'])}")
                     st.info("Al ejecutar, el backend vuelve a validar permisos, disponibilidad y prioridad. La reserva solo se confirma si la operación termina correctamente.")
                     if st.button("Ejecutar asignación", type="primary", key="admin_assign_execute", disabled=not eligible):
                         op_name = "asignar_reserva" if kind == "B2B" else "asignar_reserva_particular"
@@ -225,7 +240,7 @@ def mostrar_administrador(usuario, path):
         if active_reservations:
             reservation_by_id = {row["reserva_id"]: row for row in active_reservations}
             step = st.session_state.get("admin_reassign_step", 1)
-            st.progress(step / 4, text=f"Reasignación · paso {step} de 4")
+            paso(step, ('Seleccionar reserva', 'Indicar motivo', 'Elegir alternativa', 'Revisar y confirmar'))
             if step == 1:
                 rid = st.selectbox("Reserva", list(reservation_by_id), format_func=lambda value: f"{reservation_by_id[value].get('empresa_nombre','Cliente')} · {reservation_by_id[value].get('patente','')} · {_friendly_date(reservation_by_id[value]['inicio'])}", key="admin_reassign_reservation")
                 if st.button("Continuar", key="admin_reassign_next1"):
@@ -285,14 +300,13 @@ def mostrar_administrador(usuario, path):
                         key, signature = _clave("reasignar_reserva", row["reserva_id"], destination, reason)
                         _execute(lambda: reasignar_reserva(actor, row["reserva_id"], destination, reason, path=path, idempotency_key=key), signature, lambda result: f"Reserva reasignada de {result.get('estacionamiento_origen')} a {result.get('estacionamiento_id')}.", reset_reassignment=True)
         else:
-            st.info("No hay reservas corporativas confirmadas para reasignar.")
+            vacio("No hay reservas corporativas confirmadas para reasignar.")
     elif page == "Validar acceso":
-        st.caption("Verificación manual de reservas particulares y, por separado, de convenios corporativos.")
-        st.subheader("Validar ingreso")
         b2b_access = [row for row in b2b if row.get("reserva_id") and row.get("reserva_estado") == "vigente"]
         if b2b_access:
+            st.subheader('Acceso por convenio', anchor=False)
             by_access_id = {row["reserva_id"]: row for row in b2b_access}
-            with st.form("admin_validar_acceso"):
+            with formulario("admin_validar_acceso"):
                 reservation_id = st.selectbox("Reserva B2B para validar", list(by_access_id), format_func=lambda ident: f"{by_access_id[ident].get('empresa_nombre','')} · {by_access_id[ident].get('patente','')} · {_friendly_date(by_access_id[ident]['inicio'])}")
                 driver_id = st.number_input("ID del conductor presentado", min_value=1, value=int(by_access_id[reservation_id]["conductor_id"]), step=1)
                 plate = st.text_input("Patente presentada", max_chars=20)
@@ -302,8 +316,9 @@ def mostrar_administrador(usuario, path):
                 _execute(lambda: validar_acceso(actor, reservation_id, int(driver_id), plate, path=path, idempotency_key=key), signature, lambda result: "Ingreso autorizado." if result.get("resultado") == "allowed" else "Ingreso denegado; motivo registrado.")
         b2c_access = [row for row in b2c if row.get("reserva_id") and row.get("reserva_estado") == "vigente"]
         if b2c_access:
+            st.subheader('Acceso particular', anchor=False)
             by_b2c_reservation = {row["reserva_id"]: row for row in b2c_access}
-            with st.form("admin_validar_acceso_particular"):
+            with formulario("admin_validar_acceso_particular"):
                 reservation_id = st.selectbox("Reserva particular para validar", list(by_b2c_reservation), format_func=lambda ident: f"{by_b2c_reservation[ident]['cliente_nombre']} · {by_b2c_reservation[ident]['patente']} · {_friendly_date(by_b2c_reservation[ident]['inicio'])}")
                 plate = st.text_input("Patente presentada (particular)", max_chars=20)
                 validate = st.form_submit_button("Validar ingreso particular")
@@ -311,26 +326,26 @@ def mostrar_administrador(usuario, path):
                 key, signature = _clave("validar_acceso_particular", reservation_id, plate.strip().upper())
                 _execute(lambda: validar_acceso_particular(actor, reservation_id, plate, path=path, idempotency_key=key), signature, lambda result: "Ingreso particular autorizado." if result.get("resultado") == "allowed" else "Ingreso particular denegado; motivo registrado.")
         if not b2b_access and not b2c_access:
-            st.caption("No hay ingresos pendientes de validar.")
+            vacio("No hay ingresos pendientes de validar.")
     elif page == "Empresas y convenios · B2B":
         companies = listar_empresas(actor, path=path)
         agreements = listar_convenios(actor, path=path)
-        left, right = st.columns(2)
-        with left:
+        columnas = st.grid(columns=2, min_column_width=300)
+        with columnas.cell():
             st.subheader("Registrar empresa")
-            with st.form("admin_crear_empresa"):
+            with formulario("admin_crear_empresa"):
                 name = st.text_input("Nombre de la empresa", max_chars=150)
                 create = st.form_submit_button("Crear empresa", type="primary")
             if create:
                 key, signature = _clave("crear_empresa", name.strip())
                 _execute(lambda: crear_empresa(actor, name, path=path, idempotency_key=key), signature, "Empresa registrada.")
-        with right:
+        with columnas.cell():
             st.subheader("Crear convenio")
             active_companies = {row["id"]: row for row in companies if row["estado"] == "activa"}
             if not active_companies:
                 st.info("Registra una empresa activa antes de crear el convenio.")
             else:
-                with st.form("admin_crear_convenio"):
+                with formulario("admin_crear_convenio"):
                     company_id = st.selectbox("Empresa", list(active_companies), format_func=lambda ident: active_companies[ident]["nombre"], key="admin_convenio_empresa")
                     agreement_name = st.text_input("Nombre del convenio", max_chars=150)
                     start_date = st.date_input("Vigente desde", value=date.today(), key="admin_convenio_desde")
@@ -345,10 +360,10 @@ def mostrar_administrador(usuario, path):
                     _execute(lambda: gestionar_convenio(actor, "crear", empresa_id=company_id, nombre=agreement_name, vigente_desde=start, vigente_hasta=end, cupo_maximo=int(capacity), condiciones=terms, path=path, idempotency_key=key), signature, "Convenio creado en borrador.")
         if companies:
             st.subheader("Empresas")
-            st.dataframe([{"Empresa": row["nombre"], "Estado": row["estado"]} for row in companies], hide_index=True, width="stretch")
+            tabla([{"Empresa": row["nombre"], "Estado": estado_texto(row["estado"])} for row in companies])
         st.subheader("Convenios")
         if agreements:
-            st.dataframe([{"Empresa": row.get("empresa_nombre", ""), "Convenio": row["nombre"], "Estado": row["estado"], "Desde": _friendly_date(row["vigente_desde"]), "Hasta": _friendly_date(row["vigente_hasta"]), "Cupo": row["cupo_maximo"], "Condiciones": row.get("condiciones", "")} for row in agreements], hide_index=True, width="stretch")
+            tabla([{"Empresa": row.get("empresa_nombre", ""), "Convenio": row["nombre"], "Estado": estado_texto(row["estado"]), "Desde": _friendly_date(row["vigente_desde"]), "Hasta": _friendly_date(row["vigente_hasta"]), "Cupo": row["cupo_maximo"], "Condiciones": row.get("condiciones", "")} for row in agreements])
             by_id = {row["id"]: row for row in agreements}
             selected_id = st.selectbox("Gestionar convenio", list(by_id), format_func=lambda ident: f"{by_id[ident].get('empresa_nombre','')} · {by_id[ident]['nombre']} · {by_id[ident]['estado']}", key="admin_convenio_gestion_id")
             selected = by_id[selected_id]
@@ -359,16 +374,15 @@ def mostrar_administrador(usuario, path):
                     key, signature = _clave("gestionar_convenio", action, selected_id)
                     _execute(lambda: gestionar_convenio(actor, action, convenio_id=selected_id, path=path, idempotency_key=key), signature, "Estado del convenio actualizado.")
         else:
-            st.info("Aún no hay convenios.")
+            vacio("Aún no hay convenios.")
     elif page == "Autorizaciones · B2B":
-        st.subheader("Autorizaciones empresariales por revisar")
         if not auths:
-            st.info("No hay autorizaciones pendientes.")
+            vacio("No hay autorizaciones pendientes.")
         else:
             auth_by_id = {row["id"]: row for row in auths}
-            st.dataframe([{"Empresa": row["empresa_nombre"], "Convenio": row["convenio_nombre"], "Conductor": row["conductor"], "Vehículo": row["patente"], "Estado": "Pendiente"} for row in auths], hide_index=True, width="stretch")
+            tabla([{"Empresa": row["empresa_nombre"], "Convenio": row["convenio_nombre"], "Conductor": row["conductor"], "Vehículo": row["patente"], "Estado": "Pendiente"} for row in auths])
             has_end = st.checkbox("Definir vencimiento de autorización", key="admin_auth_has_end")
-            with st.form("admin_confirmar_autorizacion"):
+            with formulario("admin_confirmar_autorizacion"):
                 auth_id = st.selectbox("Autorización", list(auth_by_id), format_func=lambda ident: f"{auth_by_id[ident]['empresa_nombre']} · {auth_by_id[ident]['conductor']} · {auth_by_id[ident]['patente']}")
                 result_state = st.radio("Resultado de verificación externa", ["active", "rejected"], format_func=lambda value: "Confirmada por empresa" if value == "active" else "Rechazada por empresa", horizontal=True)
                 reference = st.text_input("Referencia externa verificable", max_chars=200)
@@ -388,7 +402,5 @@ def mostrar_administrador(usuario, path):
     elif page == "Historial":
         with conexion(path) as conn:
             rows = [dict(row) for row in conn.execute("SELECT entity_type,entity_id,evento,estado_anterior,estado_nuevo,registrado_en,payload FROM eventos_operacion ORDER BY id DESC LIMIT 200")]
-        if rows:
-            st.dataframe([{"Fecha": _friendly_date(row["registrado_en"]), "Operación": row["evento"].replace("_", " ").capitalize(), "Elemento": row["entity_type"].replace("_", " ").capitalize(), "Estado": f"{row['estado_anterior'] or '—'} → {row['estado_nuevo'] or '—'}", "Detalle": _detalle_evento(row["payload"])} for row in rows], hide_index=True, width="stretch")
-        else:
-            st.info("Aún no hay operaciones registradas.")
+        tabla([{"Fecha": _friendly_date(row["registrado_en"]), "Operación": row["evento"].replace("_", " ").capitalize(), "Elemento": row["entity_type"].replace("_", " ").capitalize(), "Estado": f"{row['estado_anterior'] or '—'} → {row['estado_nuevo'] or '—'}", "Detalle": _detalle_evento(row["payload"])} for row in rows],
+              vacio_texto='Aún no hay operaciones registradas.')
