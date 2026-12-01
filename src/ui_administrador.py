@@ -76,14 +76,10 @@ def _go_to_page(page):
 
 def _candidatos(actor, path, row, modalidad):
     """Consulta disponibilidad completa para presentar opciones antes de asignar."""
-    from src.administrador_reservas import listar_estacionamientos_corporativos
+    from src.administrador_reservas import _booking_blocks, listar_estacionamientos_corporativos
     start = datetime.fromisoformat(row["inicio"])
     end = datetime.fromisoformat(row["termino"])
-    blocks = []
-    current = start
-    while current < end:
-        blocks.append(current.isoformat(timespec="seconds"))
-        current += timedelta(minutes=30)
+    blocks = _booking_blocks(start, end)
     if modalidad == "B2B":
         candidate_rows = listar_estacionamientos_corporativos(actor, path=path)
         ids = [item["estacionamiento_id"] for item in candidate_rows]
@@ -116,7 +112,8 @@ def mostrar_administrador(usuario, path):
     from src.administrador_particular import asignar_reserva_particular, listar_solicitudes_particulares_admin, validar_acceso_particular
     from src.administrador_convenios import (crear_empresa, gestionar_convenio, listar_autorizaciones_pendientes,
         listar_convenios, listar_empresas, listar_solicitudes_reserva, registrar_confirmacion_empresa)
-    from src.administrador_reservas import asignar_reserva, listar_estacionamientos_corporativos, reasignar_reserva, validar_acceso
+    from src.administrador_reservas import (_booking_blocks, asignar_reserva, listar_estacionamientos_corporativos,
+                                            reasignar_reserva, validar_acceso)
 
     actor = usuario["id"]
     page = navegacion_lateral(PAGINAS, ICONOS, key='admin_nav')
@@ -275,11 +272,7 @@ def mostrar_administrador(usuario, path):
                     end = datetime.fromisoformat(row["termino"])
                     now = datetime.now()
                     effective = max(start, now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0))
-                    blocks = []
-                    block = effective
-                    while block < end:
-                        blocks.append(block.isoformat(timespec="seconds"))
-                        block += timedelta(minutes=30)
+                    blocks = _booking_blocks(effective, end)
                     for dest in destinations:
                         ident = dest["estacionamiento_id"]
                         if ident == row.get("estacionamiento_id"):
