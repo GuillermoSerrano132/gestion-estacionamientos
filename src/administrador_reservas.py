@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import hashlib
 import json
 
-from src.cliente import normalizar_patente
+from src.cliente import normalizar_patente, vehiculo_con_reserva_solapada
 from src.database import DEFAULT_DB, conexion
 from src.equidad import ordenar_candidatos
 
@@ -89,25 +89,9 @@ def _validar_vehiculo_sin_otra_reserva(conn, vehiculo_id, inicio, termino,
                                        *, solicitud_b2b_id=None,
                                        solicitud_b2c_id=None):
     """Revalida solapamientos del vehículo al asignar solicitudes existentes."""
-    conflict = conn.execute(
-        """SELECT 1 FROM solicitudes_reserva s
-           LEFT JOIN reservas r ON r.solicitud_id=s.id
-           WHERE s.vehiculo_id=? AND s.id<>COALESCE(?, -1)
-             AND s.inicio<? AND s.termino>?
-             AND (s.estado='pending_assignment'
-                  OR (s.estado='confirmed' AND r.estado='vigente'))
-           UNION ALL
-           SELECT 1 FROM solicitudes_particulares s
-           LEFT JOIN reservas r ON r.solicitud_particular_id=s.id
-           WHERE s.vehiculo_id=? AND s.id<>COALESCE(?, -1)
-             AND s.inicio<? AND s.termino>?
-             AND (s.estado='pending_assignment'
-                  OR (s.estado='confirmed' AND r.estado='vigente'))
-           LIMIT 1""",
-        (vehiculo_id, solicitud_b2b_id, termino, inicio,
-         vehiculo_id, solicitud_b2c_id, termino, inicio),
-    ).fetchone()
-    if conflict is not None:
+    if vehiculo_con_reserva_solapada(conn, vehiculo_id, inicio, termino,
+                                     excluir_b2b_id=solicitud_b2b_id,
+                                     excluir_b2c_id=solicitud_b2c_id):
         raise ErrorAdministrador(
             "El vehículo ya tiene otra solicitud pendiente o reserva vigente "
             "que se cruza con ese período."
