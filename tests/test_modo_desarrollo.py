@@ -1,6 +1,7 @@
 """Developer Mode: cuentas reales, proceso local y sesiones independientes."""
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -203,3 +204,42 @@ class ModoDesarrolloTest(unittest.TestCase):
         self._entrar(app, ids['administrador'], self.clave)
         self.assertEqual(app.session_state['usuario_id'], ids['cliente'])
         self.assertIn('Espera 30 segundos', app.error[0].value)
+
+    def test_analitica_aisla_filtros_y_revalida_permisos(self):
+        from src.propietario import registrar_estacionamiento
+        from src.usuarios import obtener_usuario
+
+        ids, _, pestanas = self._sesiones_locales()
+        identidad = obtener_usuario(ids['propietario'], path=self.db)
+        assert identidad is not None
+        registrar_estacionamiento(identidad['propietario_id'], 'PROPIO', 'Propio', path=self.db)
+        with conexion(self.db, escritura=True) as conn:
+            conn.execute("INSERT INTO propietarios(id,nombre) VALUES(200,'Otro propietario')")
+            conn.execute("INSERT INTO estacionamientos VALUES('AJENO',200,'Ajeno','Estándar','2026-01-01')")
+        for rol, app in pestanas.items():
+            self._entrar(app, ids[rol], self.clave)
+        cliente, admin, owner = (pestanas[rol] for rol in ('cliente', 'administrador', 'propietario'))
+        self.assertFalse(any(b.label == 'Analítica' for b in cliente.sidebar.button))
+
+        def analitica(app, opciones, intervalo):
+            next(b for b in app.sidebar.button if b.label == 'Analítica').click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.title[0].value, 'Analítica')
+            self.assertEqual(app.selectbox(key='dash_estacionamiento').options, opciones)
+            self.assertTrue(any(f'cada {intervalo} segundos' in c.value for c in app.caption))
+            etiquetas = [et for obj in app.get('html') for et in re.findall(r'<dt>(.*?)</dt>', obj.proto.body)]
+            self.assertEqual(len(etiquetas), 5)
+
+        analitica(admin, ['Todos', 'AJENO', 'PROPIO'], 30)
+        admin.selectbox(key='dash_estacionamiento').set_value('AJENO').run()
+        with conexion(self.db, escritura=True) as conn:
+            conn.execute("""INSERT INTO eventos_operacion(entity_type,entity_id,evento,registrado_en,payload)
+                VALUES ('dataset','entrega3','historial_sintetico_generado','2026-01-01T00:00:00','{}')""")
+        analitica(owner, ['Todos', 'PROPIO'], 5)
+        self._entrar(admin, ids['propietario'], self.clave)
+        self.assertNotIn('dash_estacionamiento', admin.session_state)
+        analitica(admin, ['Todos', 'PROPIO'], 5)
+        self._alternar(admin, ids['administrador'])
+        self.assertNotIn('dash_estacionamiento', admin.session_state)
+        self.assertEqual(owner.selectbox(key='dash_estacionamiento').options, ['Todos', 'PROPIO'])
+        self.assertEqual(cliente.session_state['usuario_id'], ids['cliente'])

@@ -5,13 +5,14 @@ import uuid
 import streamlit as st
 
 from src.database import consultar_propietario, listar_estacionamientos
+from src.dashboard_analitico import mostrar_analitica
 from src.propietario import TIPOS, ValidacionError, cambiar_disponibilidad_autenticada, registrar_estacionamiento
 from src.propietario_b2b import ErrorParticipacion, configurar_participacion_corporativa, listar_participacion_corporativa
 from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, etiqueta, formulario,
                           metricas, navegacion_lateral, paso, tabla, tarjeta, texto_plano, vacio)
 
-PAGINAS = ("Inicio", "Mis estacionamientos", "Gestionar disponibilidad", "Mis reservas", "Historial", "Participación corporativa")
-ICONOS = dict(zip(PAGINAS, ('home', 'local_parking', 'schedule', 'event_available', 'history', 'handshake')))
+PAGINAS = ("Inicio", "Mis estacionamientos", "Gestionar disponibilidad", "Mis reservas", "Historial", "Participación corporativa", "Analítica")
+ICONOS = dict(zip(PAGINAS, ('home', 'local_parking', 'schedule', 'event_available', 'history', 'handshake', 'analytics')))
 DESCRIPCIONES = dict(zip(PAGINAS, (
     'Controla los horarios que ofreces y consulta las reservas de tus espacios.',
     'Registrar un espacio no habilita horarios automáticamente.',
@@ -19,6 +20,7 @@ DESCRIPCIONES = dict(zip(PAGINAS, (
     'Consulta las reservas vigentes asociadas a tus estacionamientos.',
     'Revisa operaciones y contingencias que afectaron tus espacios.',
     'La participación en convenios es voluntaria. Activarla no libera horarios.',
+    'Consulta la operación y las estimaciones de tus estacionamientos.',
 )))
 
 
@@ -69,9 +71,12 @@ def _cuadricula(espacios, datos, fecha, desde=0, hasta=24):
 
 
 def mostrar_propietario(usuario, path):
-    """Renderiza las seis vistas leyendo SQLite en cada rerun."""
+    """Renderiza la vista seleccionada leyendo SQLite."""
     pagina = navegacion_lateral(PAGINAS, ICONOS, key='propietario_nav')
     encabezado(pagina, DESCRIPCIONES[pagina])
+    if pagina == 'Analítica':
+        mostrar_analitica(usuario, path)
+        return
     if mensaje := st.session_state.pop("prop_mensaje", None):
         aviso('success', texto_plano(mensaje))
     actualizar('prop_actualizar')

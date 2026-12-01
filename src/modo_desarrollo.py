@@ -36,12 +36,14 @@ def _marcada(path):
         return conn.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?", (_TABLA,)).fetchone() is not None
 
 
-def preparar_base(path):
+def preparar_base(path, *, nueva=False):
     """Marca solo una base nueva; nunca convierte una base existente en base de pruebas."""
     path = _ruta_separada(path)
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
+        if nueva:
+            raise FileExistsError(f'La base ya existe; no se sobrescribió: {path}') from None
         if not _marcada(path):
             raise ValueError('La base existente no fue preparada para Developer Mode. Elige una ruta nueva.') from None
     else:

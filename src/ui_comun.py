@@ -83,8 +83,8 @@ def navegacion_lateral(paginas, iconos, *, key):
     pagina = st.session_state.get(key, paginas[0])
     with st.sidebar.container(key='menu_gestion', gap='xxsmall'):
         for i, nombre in enumerate(paginas):
-            if i == 0 or nombre in ('Participación corporativa', 'Solicitudes corporativas · B2B'):
-                grupo = 'Operación' if i == 0 else 'Empresas y convenios'
+            if i == 0 or nombre in ('Participación corporativa', 'Solicitudes corporativas · B2B', 'Analítica'):
+                grupo = 'Operación' if i == 0 else 'Informes' if nombre == 'Analítica' else 'Empresas y convenios'
                 st.html(f'<p class="ge-seccion-nav">{grupo}</p>')
             activo = pagina == nombre
             st.button(nombre, key=f'{key}_pagina_{i}', width='stretch', wrap=True,
