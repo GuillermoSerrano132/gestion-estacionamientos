@@ -2,12 +2,16 @@
 
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
-import hashlib
-import json
 import re
 import uuid
 
 from src.database import DEFAULT_DB, conexion
+from src.operaciones import (
+    consultar_idempotencia,
+    guardar_idempotencia,
+    hash_payload as _hash_payload,
+    registrar_evento,
+)
 
 BLOQUE = timedelta(minutes=30)
 TIPOS = ("Estándar", "Accesible")
@@ -124,33 +128,19 @@ def _destino_disponible(conn, origen, reserva, ahora):
     return None
 
 
-def _hash_payload(payload):
-    serializado = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(serializado.encode("utf-8")).hexdigest()
-
-
 def _resultado_idempotente(conn, clave, actor_usuario_id, nombre_operacion, payload_hash):
-    fila = conn.execute(
-        "SELECT * FROM idempotencia_operacion WHERE clave = ?", (clave,),
-    ).fetchone()
-    if fila is None:
-        return None
-    if (fila["actor_usuario_id"] != actor_usuario_id
-            or fila["operation_name"] != nombre_operacion
-            or fila["payload_hash"] != payload_hash):
-        raise ValidacionError("La clave de idempotencia ya se utilizó con otra operación.")
-    return json.loads(fila["result_data"])
+    prev, _ = consultar_idempotencia(
+        conn, actor_usuario_id, nombre_operacion, clave, None, ValidacionError,
+        require_non_blank=False, payload_hash=payload_hash,
+        msg_conflicto="La clave de idempotencia ya se utilizó con otra operación.",
+    )
+    return prev
 
 
 def _guardar_idempotencia(conn, clave, actor_usuario_id, nombre_operacion,
                           payload_hash, referencia, resultado, ahora):
-    conn.execute(
-        """INSERT INTO idempotencia_operacion
-           (clave, actor_usuario_id, operation_name, payload_hash, result_reference, result_data, creado_en)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (clave, actor_usuario_id, nombre_operacion, payload_hash, referencia,
-         json.dumps(resultado, ensure_ascii=False, sort_keys=True), _iso(ahora)),
-    )
+    guardar_idempotencia(conn, actor_usuario_id, nombre_operacion, clave, payload_hash,
+                         resultado, _iso(ahora), referencia=referencia)
 
 
 def _devolucion(reserva, ahora):
@@ -165,13 +155,8 @@ def _devolucion(reserva, ahora):
 
 def _registrar_evento_reserva(conn, reserva_id, evento, actor_usuario_id,
                              estado_anterior, estado_nuevo, ahora, payload):
-    conn.execute(
-        """INSERT INTO eventos_operacion
-           (entity_type, entity_id, evento, actor_usuario_id, estado_anterior, estado_nuevo, registrado_en, payload)
-           VALUES ('reserva', ?, ?, ?, ?, ?, ?, ?)""",
-        (str(reserva_id), evento, actor_usuario_id, estado_anterior, estado_nuevo,
-         _iso(ahora), json.dumps(payload, ensure_ascii=False, sort_keys=True)),
-    )
+    registrar_evento(conn, "reserva", reserva_id, evento, actor_usuario_id, _iso(ahora), payload,
+                     estado_anterior=estado_anterior, estado_nuevo=estado_nuevo)
 
 
 def _cancelar_reserva_corporativa(conn, reserva, ahora, actor_usuario_id, propietario_id):
@@ -396,13 +381,8 @@ def cambiar_disponibilidad(propietario_id, identificador, inicio, termino,
             "inicio": _iso(inicio), "termino": _iso(termino), "accion": accion,
             "resultado": resultado,
         }
-        conn.execute(
-            """INSERT INTO eventos_operacion
-               (entity_type, entity_id, evento, actor_usuario_id, estado_anterior, estado_nuevo, registrado_en, payload)
-               VALUES ('estacionamiento', ?, ?, ?, NULL, ?, ?, ?)""",
-            (identificador, f"disponibilidad_{accion}", actor_evento, accion, _iso(ahora),
-             json.dumps(detalle_evento, ensure_ascii=False, sort_keys=True)),
-        )
+        registrar_evento(conn, "estacionamiento", identificador, f"disponibilidad_{accion}",
+                         actor_evento, _iso(ahora), detalle_evento, estado_nuevo=accion)
         if idempotency_key is not None:
             _guardar_idempotencia(
                 conn, idempotency_key, actor_usuario_id, "cambiar_disponibilidad",

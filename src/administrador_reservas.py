@@ -1,12 +1,16 @@
 """Operaciones administrativas para reservas corporativas y control de acceso."""
 
 from datetime import datetime, timedelta
-import hashlib
-import json
 
 from src.cliente import normalizar_patente, vehiculo_con_reserva_solapada
 from src.database import DEFAULT_DB, conexion
 from src.equidad import ordenar_candidatos
+from src.operaciones import (
+    consultar_idempotencia,
+    guardar_idempotencia,
+    registrar_evento,
+    verificar_rol,
+)
 
 
 class ErrorAdministrador(ValueError):
@@ -32,48 +36,26 @@ def _iso(value, field="Fecha"):
 
 
 def _admin(conn, actor_user_id):
-    row = conn.execute("SELECT rol FROM usuarios WHERE id=?", (actor_user_id,)).fetchone()
-    if row is None or row["rol"] != "administrador":
-        raise ErrorAdministrador("Se requiere rol administrador.")
+    verificar_rol(conn, actor_user_id, "administrador", ErrorAdministrador, "Se requiere rol administrador.")
 
 
 def _idempotency(conn, actor_user_id, operation, idempotency_key, payload):
-    if (not isinstance(idempotency_key, str) or not idempotency_key.strip()
-            or len(idempotency_key) > 128):
-        raise ErrorAdministrador("Clave de idempotencia obligatoria (1-128 caracteres).")
-    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    row = conn.execute(
-        "SELECT * FROM idempotencia_operacion WHERE clave=?", (idempotency_key,),
-    ).fetchone()
-    if row is None:
-        return idempotency_key, digest, None
-    if (row["actor_usuario_id"] != actor_user_id
-            or row["operation_name"] != operation
-            or row["payload_hash"] != digest):
-        raise ErrorAdministrador("Conflicto de clave de idempotencia.")
-    return idempotency_key, digest, json.loads(row["result_data"])
+    prev, digest = consultar_idempotencia(
+        conn, actor_user_id, operation, idempotency_key, payload, ErrorAdministrador,
+        msg_invalida="Clave de idempotencia obligatoria (1-128 caracteres).",
+        msg_conflicto="Conflicto de clave de idempotencia.",
+    )
+    return idempotency_key, digest, prev
 
 
 def _save_idempotency(conn, actor_user_id, operation, key, digest, result, now):
-    conn.execute(
-        """INSERT INTO idempotencia_operacion
-           (clave,actor_usuario_id,operation_name,payload_hash,result_reference,result_data,creado_en)
-           VALUES(?,?,?,?,?,?,?)""",
-        (key, actor_user_id, operation, digest, str(result.get("id", "")),
-         json.dumps(result, ensure_ascii=False, sort_keys=True), now),
-    )
+    guardar_idempotencia(conn, actor_user_id, operation, key, digest, result, now)
 
 
 def _event(conn, entity_type, entity_id, event, actor_user_id, now, payload,
            old_state=None, new_state=None):
-    conn.execute(
-        """INSERT INTO eventos_operacion
-           (entity_type,entity_id,evento,actor_usuario_id,estado_anterior,estado_nuevo,registrado_en,payload)
-           VALUES(?,?,?,?,?,?,?,?)""",
-        (entity_type, str(entity_id), event, actor_user_id, old_state, new_state,
-         now, json.dumps(payload, ensure_ascii=False, sort_keys=True)),
-    )
+    registrar_evento(conn, entity_type, entity_id, event, actor_user_id, now, payload,
+                     estado_anterior=old_state, estado_nuevo=new_state)
 
 
 def _booking_blocks(start, end):

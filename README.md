@@ -432,7 +432,7 @@ Los apartados 4 y 5 del informe técnico explican la ampliación B2B y las difer
 
 ## 12. Entrega 3: experiencia por rol, Developer Mode y Analítica
 
-Desarrollado en la rama `entrega3-academica`. El detalle del dashboard (opción A) está en [docs/DELIVERY_3.md](docs/DELIVERY_3.md) y su verificación en [docs/DELIVERY_3_STATUS.md](docs/DELIVERY_3_STATUS.md).
+Desarrollado en la rama `entrega3-academica`. El detalle del dashboard (opción A) está en [docs/DELIVERY_3.md](docs/DELIVERY_3.md).
 ### Experiencia académica por rol
 
 La cuenta cliente abre una navegación propia: Inicio, Reservar, Mis reservas,
@@ -495,9 +495,8 @@ temporales. No actives este modo en producción ni
 publiques el puerto mediante un proxy, túnel o reenvío; la aplicación no puede
 detectar un intermediario local que elimine sus cabeceras.
 
-La [matriz de trazabilidad](docs/matriz_trazabilidad_entrega2.md), el
-[banco de defensa](docs/banco_defensa_entrega2.md) y la
-[evaluación UI/shadcn](docs/evaluacion_ui_shadcn.md) registran evidencias y límites.
+La [matriz de trazabilidad](docs/matriz_trazabilidad_entrega2.md) y el
+[banco de defensa](docs/banco_defensa_entrega2.md) registran evidencias y límites.
 El documento técnico final (2 páginas A4, límite de 4) está en
 `docs/documento_tecnico_entrega2.pdf`; su fuente está en el Markdown homónimo.
 El PDF se regenera con `python -m pip install -r requirements-docs.txt` y

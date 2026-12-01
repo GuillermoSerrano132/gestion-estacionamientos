@@ -1,10 +1,14 @@
 """Participación corporativa voluntaria del propietario."""
 
 from datetime import datetime, timedelta
-import hashlib
-import json
 
 from src.database import DEFAULT_DB, conexion
+from src.operaciones import (
+    consultar_idempotencia,
+    guardar_idempotencia,
+    hash_payload as _digest,
+    registrar_evento,
+)
 
 BLOQUE_MINUTOS = 30
 
@@ -37,34 +41,19 @@ def _iso(fecha):
     return fecha.isoformat(timespec="seconds")
 
 
-def _digest(payload):
-    data = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(data.encode("utf-8")).hexdigest()
-
-
 def _leer_reintento(conn, actor_user_id, key, payload_hash):
-    if not isinstance(key, str) or not key.strip() or len(key) > 128:
-        raise ErrorParticipacion("La operación requiere una clave de idempotencia válida.")
-    row = conn.execute(
-        "SELECT * FROM idempotencia_operacion WHERE clave = ?", (key,),
-    ).fetchone()
-    if row is None:
-        return None
-    if (row["actor_usuario_id"] != actor_user_id
-            or row["operation_name"] != "configurar_participacion_corporativa"
-            or row["payload_hash"] != payload_hash):
-        raise ErrorParticipacion("La clave de idempotencia ya se usó con otra operación.")
-    return json.loads(row["result_data"])
+    prev, _ = consultar_idempotencia(
+        conn, actor_user_id, "configurar_participacion_corporativa", key, None, ErrorParticipacion,
+        payload_hash=payload_hash,
+        msg_invalida="La operación requiere una clave de idempotencia válida.",
+        msg_conflicto="La clave de idempotencia ya se usó con otra operación.",
+    )
+    return prev
 
 
 def _guardar_reintento(conn, actor_user_id, key, payload_hash, result, now):
-    conn.execute(
-        """INSERT INTO idempotencia_operacion
-           (clave, actor_usuario_id, operation_name, payload_hash, result_reference, result_data, creado_en)
-           VALUES (?, ?, 'configurar_participacion_corporativa', ?, ?, ?, ?)""",
-        (key, actor_user_id, payload_hash, str(result["id"]),
-         json.dumps(result, ensure_ascii=False, sort_keys=True), now),
-    )
+    guardar_idempotencia(conn, actor_user_id, "configurar_participacion_corporativa",
+                         key, payload_hash, result, now)
 
 
 def _registrar_ofertas(conn, estacionamiento_id, actor_user_id, ofrecido, now, operation_key):
@@ -162,13 +151,9 @@ def configurar_participacion_corporativa(actor_user_id, estacionamiento_id, esta
                 conn, space_id, actor_user_id, estado == "activa", now, idempotency_key,
             )
         if changed:
-            conn.execute(
-                """INSERT INTO eventos_operacion
-                   (entity_type, entity_id, evento, actor_usuario_id, estado_anterior,
-                    estado_nuevo, registrado_en, payload)
-                   VALUES ('participacion_corporativa', ?, 'participacion_actualizada', ?, ?, ?, ?, ?)""",
-                (space_id, actor_user_id, before_state, estado, now,
-                 json.dumps(payload, ensure_ascii=False, sort_keys=True)),
+            registrar_evento(
+                conn, "participacion_corporativa", space_id, "participacion_actualizada",
+                actor_user_id, now, payload, estado_anterior=before_state, estado_nuevo=estado,
             )
 
         result = {

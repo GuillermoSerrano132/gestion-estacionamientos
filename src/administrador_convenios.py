@@ -1,11 +1,15 @@
 """Operaciones administrativas para empresas, convenios y autorizaciones."""
 
 from datetime import datetime
-import hashlib
-import json
 import sqlite3
 
 from .database import DEFAULT_DB, conexion
+from .operaciones import (
+    consultar_idempotencia,
+    guardar_idempotencia,
+    registrar_evento,
+    verificar_rol,
+)
 
 
 class ErrorAdministracion(ValueError):
@@ -42,49 +46,23 @@ def _texto(value, campo, *, max_len=2000, allow_empty=False):
 
 
 def _admin(conn, actor_user_id):
-    row = conn.execute("SELECT rol FROM usuarios WHERE id=?", (actor_user_id,)).fetchone()
-    if row is None or row["rol"] != "administrador":
-        raise PermissionError("Se requiere rol administrador.")
-
-
-def _key(value):
-    if not isinstance(value, str) or not value.strip() or len(value) > 128:
-        raise ErrorAdministracion("La clave de idempotencia es obligatoria (1-128 caracteres).")
-    return value
+    verificar_rol(conn, actor_user_id, "administrador", PermissionError, "Se requiere rol administrador.")
 
 
 def _check_idempotency(conn, actor, operation, payload, key):
-    key = _key(key)
-    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    previous = conn.execute(
-        "SELECT * FROM idempotencia_operacion WHERE clave=?", (key,),
-    ).fetchone()
-    if previous is not None:
-        if (previous["actor_usuario_id"] != actor
-                or previous["operation_name"] != operation
-                or previous["payload_hash"] != digest):
-            raise ErrorAdministracion("Conflicto de clave de idempotencia.")
-        return key, digest, json.loads(previous["result_data"])
-    return key, digest, None
+    previous, digest = consultar_idempotencia(
+        conn, actor, operation, key, payload, ErrorAdministracion,
+        msg_invalida="La clave de idempotencia es obligatoria (1-128 caracteres).",
+        msg_conflicto="Conflicto de clave de idempotencia.",
+    )
+    return key, digest, previous
 
 
 def _record(conn, actor, operation, payload, key, digest, result, entity_type,
             entity_id, event, now, old_state=None, new_state=None):
-    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    conn.execute(
-        """INSERT INTO eventos_operacion
-           (entity_type,entity_id,evento,actor_usuario_id,estado_anterior,estado_nuevo,registrado_en,payload)
-           VALUES(?,?,?,?,?,?,?,?)""",
-        (entity_type, str(entity_id), event, actor, old_state, new_state, now, canonical),
-    )
-    conn.execute(
-        """INSERT INTO idempotencia_operacion
-           (clave,actor_usuario_id,operation_name,payload_hash,result_reference,result_data,creado_en)
-           VALUES(?,?,?,?,?,?,?)""",
-        (key, actor, operation, digest, str(entity_id),
-         json.dumps(result, ensure_ascii=False, sort_keys=True), now),
-    )
+    registrar_evento(conn, entity_type, entity_id, event, actor, now, payload,
+                     estado_anterior=old_state, estado_nuevo=new_state, compacto=True)
+    guardar_idempotencia(conn, actor, operation, key, digest, result, now, referencia=entity_id)
     return result
 
 
