@@ -195,7 +195,7 @@ class AccesoTest(unittest.TestCase):
         from src.cliente import registrar_vehiculo, solicitar_reserva_particular
         from src.propietario import registrar_estacionamiento
 
-        admin_id = crear_usuario('Admin B2C', 'admin_b2c_ui', self.clave, 'administrador', path=self.db)
+        crear_usuario('Admin B2C', 'admin_b2c_ui', self.clave, 'administrador', path=self.db)
         client_id = crear_usuario('Cliente B2C', 'client_b2c_ui', self.clave, 'cliente', path=self.db)
         owner_user_id = crear_usuario('Propietario B2C', 'owner_b2c_ui', self.clave, path=self.db)
         vehicle = registrar_vehiculo(client_id, 'LM789NO', path=self.db, idempotency_key='b2c-ui-vehicle-2')

@@ -27,7 +27,7 @@ archivos = ('inicio', 'reservar', 'mis_reservas', 'activos', 'convenios')
 iconos = ('home', 'event_available', 'calendar_month', 'directions_car', 'handshake')
 paginas = [st.Page(f'src/pages_cliente/{archivo}.py', title=nombre,
                    icon=f':material/{icono}:', url_path=f'cliente-{archivo}', default=indice == 0)
-           for indice, (archivo, nombre, icono) in enumerate(zip(archivos, PAGINAS, iconos))]
+           for indice, (archivo, nombre, icono) in enumerate(zip(archivos, PAGINAS, iconos, strict=True))]
 # Enviar siempre una navegación explícita: omitirla dejaba enlaces de cliente en el frontend.
 # Las rutas son alias conocidos; la vista cliente se ejecuta exclusivamente bajo el guard de rol.
 activa = st.navigation(paginas, position='hidden')
