@@ -7,7 +7,7 @@ import streamlit as st
 
 from src.database import conexion
 from src.dashboard_analitico import mostrar_analitica
-from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, filtrar_estado,
+from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, fecha_corta, filtrar_estado,
                           formulario, metricas, navegacion_lateral, paso, tabla, tarjeta,
                           texto_plano, vacio)
 
@@ -57,13 +57,6 @@ def _execute(operation, signature, message, *, reset_assignment=False, reset_rea
              else 'success')
     st.session_state["admin_mensaje"] = (nivel, message(result) if callable(message) else message)
     st.rerun()
-
-
-def _friendly_date(value):
-    try:
-        return datetime.fromisoformat(value).strftime("%d/%m/%Y · %H:%M")
-    except (TypeError, ValueError):
-        return value or "—"
 
 
 def _detalle_evento(value):
@@ -179,7 +172,7 @@ def mostrar_administrador(usuario, path):
                 fila['Empresa'] = row.get('empresa_nombre', '')
             fila.update({'Modalidad': 'Convenio B2B' if corporativa else 'Particular B2C',
                          'Vehículo': row.get('patente', ''),
-                         'Fecha y horario': f"{_friendly_date(row['inicio'])} → {_friendly_date(row['termino'])}",
+                         'Fecha y horario': f"{fecha_corta(row['inicio'])} → {fecha_corta(row['termino'])}",
                          'Estado': estado_texto(row['estado'])})
             filas.append(fila)
         filas = filtrar_estado(filas, lambda fila: fila['Estado'], key='admin_cola_b2b' if corporativa else 'admin_cola_b2c')
@@ -199,7 +192,7 @@ def mostrar_administrador(usuario, path):
             paso(step, labels)
             request_by_key = {f"{kind}:{row['id']}": (kind, row) for kind, row in pending_items}
             if step == 1:
-                selection = st.selectbox("Solicitud pendiente", list(request_by_key), format_func=lambda key: f"{request_by_key[key][1].get('cliente_nombre', 'Cliente')} · {request_by_key[key][1].get('patente', 'Vehículo')} · {request_by_key[key][0]} · {_friendly_date(request_by_key[key][1]['inicio'])}", key="admin_assign_selection")
+                selection = st.selectbox("Solicitud pendiente", list(request_by_key), format_func=lambda key: f"{request_by_key[key][1].get('cliente_nombre', 'Cliente')} · {request_by_key[key][1].get('patente', 'Vehículo')} · {request_by_key[key][0]} · {fecha_corta(request_by_key[key][1]['inicio'])}", key="admin_assign_selection")
                 if st.button("Continuar", type="primary", key="admin_assign_next1"):
                     st.session_state["admin_assign_request"] = selection
                     st.session_state["admin_assign_step"] = 2
@@ -213,7 +206,7 @@ def mostrar_administrador(usuario, path):
                 else:
                     kind, row = item
                     eligible = _candidatos(actor, path, row, kind)
-                    st.write(f"{row.get('cliente_nombre', 'Cliente')} · {row.get('patente', '')} · {_friendly_date(row['inicio'])} → {_friendly_date(row['termino'])}")
+                    st.write(f"{row.get('cliente_nombre', 'Cliente')} · {row.get('patente', '')} · {fecha_corta(row['inicio'])} → {fecha_corta(row['termino'])}")
                     if eligible:
                         st.success(f"{len(eligible)} estacionamiento(s) con disponibilidad completa: {', '.join(eligible)}")
                         st.info("El servicio asigna automáticamente respetando su política de prioridad. No se permite forzar un destino que altere esa regla.")
@@ -245,7 +238,7 @@ def mostrar_administrador(usuario, path):
                 if item:
                     kind, row = item
                     eligible = st.session_state.get("admin_assign_eligible", [])
-                    tarjeta(width=640).text(f"{kind} · {row.get('cliente_nombre', 'Cliente')} · {row.get('patente', '')} · {_friendly_date(row['inicio'])} → {_friendly_date(row['termino'])}")
+                    tarjeta(width=640).text(f"{kind} · {row.get('cliente_nombre', 'Cliente')} · {row.get('patente', '')} · {fecha_corta(row['inicio'])} → {fecha_corta(row['termino'])}")
                     st.info("Al ejecutar, el backend vuelve a validar permisos, disponibilidad y prioridad. La reserva solo se confirma si la operación termina correctamente.")
                     if st.button("Ejecutar asignación", type="primary", key="admin_assign_execute", disabled=not eligible):
                         op_name = "asignar_reserva" if kind == "B2B" else "asignar_reserva_particular"
@@ -259,7 +252,7 @@ def mostrar_administrador(usuario, path):
             step = st.session_state.get("admin_reassign_step", 1)
             paso(step, ('Seleccionar reserva', 'Indicar motivo', 'Elegir alternativa', 'Revisar y confirmar'))
             if step == 1:
-                rid = st.selectbox("Reserva", list(reservation_by_id), format_func=lambda value: f"{reservation_by_id[value].get('empresa_nombre','Cliente')} · {reservation_by_id[value].get('patente','')} · {_friendly_date(reservation_by_id[value]['inicio'])}", key="admin_reassign_reservation")
+                rid = st.selectbox("Reserva", list(reservation_by_id), format_func=lambda value: f"{reservation_by_id[value].get('empresa_nombre','Cliente')} · {reservation_by_id[value].get('patente','')} · {fecha_corta(reservation_by_id[value]['inicio'])}", key="admin_reassign_reservation")
                 if st.button("Continuar", key="admin_reassign_next1"):
                     st.session_state["admin_reassign_selected"] = rid
                     st.session_state["admin_reassign_step"] = 2
@@ -324,7 +317,7 @@ def mostrar_administrador(usuario, path):
             st.subheader('Acceso por convenio', anchor=False)
             by_access_id = {row["reserva_id"]: row for row in b2b_access}
             with formulario("admin_validar_acceso"):
-                reservation_id = st.selectbox("Reserva B2B para validar", list(by_access_id), format_func=lambda ident: f"{by_access_id[ident].get('empresa_nombre','')} · {by_access_id[ident].get('patente','')} · {_friendly_date(by_access_id[ident]['inicio'])}")
+                reservation_id = st.selectbox("Reserva B2B para validar", list(by_access_id), format_func=lambda ident: f"{by_access_id[ident].get('empresa_nombre','')} · {by_access_id[ident].get('patente','')} · {fecha_corta(by_access_id[ident]['inicio'])}")
                 driver_id = st.number_input("ID del conductor presentado", min_value=1, value=int(by_access_id[reservation_id]["conductor_id"]), step=1)
                 plate = st.text_input("Patente presentada", max_chars=20)
                 validate = st.form_submit_button("Validar ingreso")
@@ -336,7 +329,7 @@ def mostrar_administrador(usuario, path):
             st.subheader('Acceso particular', anchor=False)
             by_b2c_reservation = {row["reserva_id"]: row for row in b2c_access}
             with formulario("admin_validar_acceso_particular"):
-                reservation_id = st.selectbox("Reserva particular para validar", list(by_b2c_reservation), format_func=lambda ident: f"{by_b2c_reservation[ident]['cliente_nombre']} · {by_b2c_reservation[ident]['patente']} · {_friendly_date(by_b2c_reservation[ident]['inicio'])}")
+                reservation_id = st.selectbox("Reserva particular para validar", list(by_b2c_reservation), format_func=lambda ident: f"{by_b2c_reservation[ident]['cliente_nombre']} · {by_b2c_reservation[ident]['patente']} · {fecha_corta(by_b2c_reservation[ident]['inicio'])}")
                 plate = st.text_input("Patente presentada (particular)", max_chars=20)
                 validate = st.form_submit_button("Validar ingreso particular")
             if validate:
@@ -380,7 +373,7 @@ def mostrar_administrador(usuario, path):
             tabla([{"Empresa": row["nombre"], "Estado": estado_texto(row["estado"])} for row in companies])
         st.subheader("Convenios")
         if agreements:
-            tabla([{"Empresa": row.get("empresa_nombre", ""), "Convenio": row["nombre"], "Estado": estado_texto(row["estado"]), "Desde": _friendly_date(row["vigente_desde"]), "Hasta": _friendly_date(row["vigente_hasta"]), "Cupo": row["cupo_maximo"], "Condiciones": row.get("condiciones", "")} for row in agreements])
+            tabla([{"Empresa": row.get("empresa_nombre", ""), "Convenio": row["nombre"], "Estado": estado_texto(row["estado"]), "Desde": fecha_corta(row["vigente_desde"]), "Hasta": fecha_corta(row["vigente_hasta"]), "Cupo": row["cupo_maximo"], "Condiciones": row.get("condiciones", "")} for row in agreements])
             by_id = {row["id"]: row for row in agreements}
             selected_id = st.selectbox("Gestionar convenio", list(by_id), format_func=lambda ident: f"{by_id[ident].get('empresa_nombre','')} · {by_id[ident]['nombre']} · {by_id[ident]['estado']}", key="admin_convenio_gestion_id")
             selected = by_id[selected_id]
@@ -419,5 +412,5 @@ def mostrar_administrador(usuario, path):
     elif page == "Historial":
         with conexion(path) as conn:
             rows = [dict(row) for row in conn.execute("SELECT entity_type,entity_id,evento,estado_anterior,estado_nuevo,registrado_en,payload FROM eventos_operacion ORDER BY id DESC LIMIT 200")]
-        tabla([{"Fecha": _friendly_date(row["registrado_en"]), "Operación": row["evento"].replace("_", " ").capitalize(), "Elemento": row["entity_type"].replace("_", " ").capitalize(), "Estado": f"{row['estado_anterior'] or '—'} → {row['estado_nuevo'] or '—'}", "Detalle": _detalle_evento(row["payload"])} for row in rows],
+        tabla([{"Fecha": fecha_corta(row["registrado_en"]), "Operación": row["evento"].replace("_", " ").capitalize(), "Elemento": row["entity_type"].replace("_", " ").capitalize(), "Estado": f"{row['estado_anterior'] or '—'} → {row['estado_nuevo'] or '—'}", "Detalle": _detalle_evento(row["payload"])} for row in rows],
               vacio_texto='Aún no hay operaciones registradas.')
