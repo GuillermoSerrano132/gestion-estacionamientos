@@ -122,13 +122,13 @@ def vacio(texto):
     st.html(f'<div class="ge-vacio"><span class="ge-icono">{_glifo("inbox")}</span><p>{escape(texto)}</p></div>')
 
 
-def metricas(indicadores):
+def metricas(indicadores, *, aria_label='Indicadores operativos'):
     elementos = ''.join(
         f'<div class="ge-metrica"><span class="ge-icono">{_glifo(icono)}</span>'
         f'<dt>{escape(titulo)}</dt><dd>{escape(str(valor) if valor is not None else "—")}</dd></div>'
         for titulo, valor, icono in indicadores
     )
-    st.html(f'<dl class="ge-metricas" aria-label="Indicadores operativos">{elementos}</dl>')
+    st.html(f'<dl class="ge-metricas" aria-label="{escape(aria_label)}">{elementos}</dl>')
 
 
 def estado_texto(codigo):

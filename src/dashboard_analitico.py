@@ -219,6 +219,17 @@ def _es_sintetica(path):
         ''').fetchone() is not None
 
 
+DEFINICIONES_KPI = """
+| Indicador | Fórmula | Unidad | Fuente SQLite |
+|---|---|---|---|
+| Utilización de capacidad reservada | Horas asignadas a reservas vigentes o finalizadas ÷ horas de capacidad ofrecida × 100. La oferta se reconstruye con los eventos de liberar y bloquear del historial y no se filtra por modalidad. | % | `asignaciones_reserva`, `reservas`, `historial`, `estacionamientos` |
+| Ingresos estimados | Suma del monto de las reservas no canceladas, vinculadas a una solicitud particular o de convenio, que comienzan en el período. Es una estimación, no un pago. | CLP | `reservas`, `solicitudes_particulares`, `solicitudes_reserva` |
+| Duración promedio programada | Promedio de término − inicio de las reservas finalizadas que comienzan en el período. No mide presencia física. | h | `reservas` |
+| Tasa de cancelación por cohorte | Solicitudes canceladas ÷ solicitudes creadas en el período × 100. Con un propietario o un estacionamiento, solo cuentan las solicitudes con reserva en ese ámbito. | % | `solicitudes_particulares`, `solicitudes_reserva` |
+| Contingencias | Eventos de recuperación del propietario (reasignación o cancelación) registrados en el período en los estacionamientos visibles. | eventos | `eventos_operacion`, `reservas`, `estacionamientos` |
+"""
+
+
 def _estacionamientos_visibles(path, rol, propietario_id):
     """Identificadores que la identidad puede elegir en el filtro de estacionamiento."""
     with closing(_lectura(path)) as conn:
@@ -280,7 +291,6 @@ def dashboard(path, identidad, identidad_vigente, *, demo_local=False, generacio
         if _ambito(identidad_vigente()) != ambito:
             st.rerun()
             return
-        st.subheader('Dashboard operacional y económico', anchor=False)
         if sintetica:
             aviso('warning', 'Datos sintéticos de demostración; cuentas, operaciones e importes son ficticios.')
         try:
@@ -310,17 +320,27 @@ def dashboard(path, identidad, identidad_vigente, *, demo_local=False, generacio
         except (ValueError, PermissionError, sqlite3.Error):
             aviso('error', error_consulta)
             return
-        st.caption(f'Importes estimados, no pagos reales. Actualización automática cada {refresco_segundos} segundos.')
+        st.caption('Importes estimados, no pagos reales. «—» indica un valor no disponible. '
+                   f'Actualización automática cada {refresco_segundos} segundos.')
         metricas((
             ('Utilización de capacidad reservada (%)', _formato(data['utilizacion_pct']), 'parking'),
             ('Ingresos estimados (CLP)', _formato(data['ingresos_estimados'], 0), 'building'),
-            ('Duración programada finalizada (h)', _formato(data['duracion_promedio_horas']), 'clock'),
-            ('Cancelaciones (%)', _formato(data['tasa_cancelacion_pct']), 'calendar'),
-            ('Contingencias', _formato(data['contingencias'], 0), 'attention'),
-        ))
-        st.caption('La utilización mide horas asignadas respecto a las ofrecidas, no presencia física. — indica un valor no disponible.')
+            ('Duración promedio programada (h)', _formato(data['duracion_promedio_horas']), 'clock'),
+            ('Tasa de cancelación por cohorte (%)', _formato(data['tasa_cancelacion_pct']), 'inbox'),
+            ('Contingencias (eventos)', _formato(data['contingencias'], 0), 'attention'),
+        ), aria_label='Indicadores analíticos')
+        notas = []
         if data['utilizacion_pct'] is None:
             aviso('info', data['utilizacion_limitacion'])
+        else:
+            notas.append('La utilización mide horas asignadas respecto a las ofrecidas, no presencia física.')
+        if rol == 'propietario' or espacio:
+            ambito_texto = 'el estacionamiento seleccionado' if espacio else 'tus estacionamientos'
+            notas.append(f'La tasa de cancelación solo cuenta solicitudes con reserva en {ambito_texto}.')
+        if notas:
+            st.caption(' '.join(notas))
+        with st.expander('Cómo se calculan los indicadores'):
+            st.markdown(DEFINICIONES_KPI)
         with tarjeta():
             st.subheader('Evolución de ingresos estimados', anchor=False)
             if data['ingresos_por_dia']:
