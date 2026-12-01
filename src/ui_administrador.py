@@ -6,15 +6,16 @@ import uuid
 import streamlit as st
 
 from src.database import conexion
+from src.dashboard_analitico import mostrar_analitica
 from src.ui_comun import (actualizar, aviso, encabezado, estado_texto, filtrar_estado,
                           formulario, metricas, navegacion_lateral, paso, tabla, tarjeta,
                           texto_plano, vacio)
 
 PAGINAS = ("Resumen", "Solicitudes particulares", "Asignaciones", "Validar acceso",
            "Historial", "Solicitudes corporativas · B2B", "Empresas y convenios · B2B",
-           "Autorizaciones · B2B")
+           "Autorizaciones · B2B", "Analítica")
 ICONOS = dict(zip(PAGINAS, ('dashboard', 'inbox', 'assignment', 'how_to_reg', 'history',
-                            'business_center', 'domain', 'verified_user')))
+                            'business_center', 'domain', 'verified_user', 'analytics')))
 DESCRIPCIONES = dict(zip(PAGINAS, (
     'Prioriza las solicitudes pendientes y revisa las tareas que requieren intervención.',
     'Revisa las solicitudes sin convenio empresarial.',
@@ -24,6 +25,7 @@ DESCRIPCIONES = dict(zip(PAGINAS, (
     'Revisa las solicitudes vinculadas a convenios de empresa.',
     'Define empresas, vigencias, cupos y condiciones de los convenios.',
     'Registra las respuestas verificadas fuera de la aplicación.',
+    'Consulta la operación y las estimaciones de todos los estacionamientos.',
 )))
 
 
@@ -126,6 +128,9 @@ def mostrar_administrador(usuario, path):
     actor = usuario["id"]
     page = navegacion_lateral(PAGINAS, ICONOS, key='admin_nav')
     encabezado(page, DESCRIPCIONES[page])
+    if page == 'Analítica':
+        mostrar_analitica(usuario, path)
+        return
     if message := st.session_state.pop("admin_mensaje", None):
         aviso(message[0], texto_plano(message[1]))
     actualizar('admin_actualizar')

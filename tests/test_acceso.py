@@ -149,7 +149,7 @@ class AccesoTest(unittest.TestCase):
                 self.assertEqual([opcion.label for opcion in opciones],
                                  ['Resumen', 'Solicitudes particulares', 'Asignaciones', 'Validar acceso',
                                   'Historial', 'Solicitudes corporativas · B2B',
-                                  'Empresas y convenios · B2B', 'Autorizaciones · B2B'])
+                                  'Empresas y convenios · B2B', 'Autorizaciones · B2B', 'Analítica'])
             self.pulsar('Cerrar sesión')
         self.assertEqual(self.app.selectbox(key='registro_rol').options, ['propietario', 'cliente'])
         with self.assertRaises(UsuarioError):
