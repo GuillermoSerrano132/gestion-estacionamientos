@@ -23,7 +23,7 @@ Commit de implementación: `d602c5b`. Commit de integración: `c882088`.
 - Se adaptó la demo para cargar datos en una cuenta de propietario autenticada
   y se agregaron pruebas de cuentas, acceso y flujos de la interfaz.
 
-Contrato y limitaciones: [Cuentas e integración](docs/usuarios.md).
+Contrato y limitaciones: Cuentas e integración.
 
 ### Módulo propietario con Streamlit y SQLite — PR #1
 
@@ -43,7 +43,7 @@ Commit de implementación: `71f3fad`. Commit de integración: `f728312`.
 - Se conservó el CSV histórico como referencia separada; no habilita
   disponibilidad actual ni se importa a las tablas operativas.
 
-Reglas y contrato compartido: [Alcance de la Entrega 2](docs/alcance.md).
+Reglas y contrato compartido: Alcance de la Entrega 2.
 
 ### Pendientes tras estas integraciones
 
@@ -52,7 +52,7 @@ Reglas y contrato compartido: [Alcance de la Entrega 2](docs/alcance.md).
 - Coordinar el vínculo de las reservas con las cuentas de cliente:
   `reservas.cliente` todavía es un campo de texto.
 - Acordar las funcionalidades adicionales de cliente y administrador y las
-  reglas pendientes descritas en [alcance](docs/alcance.md).
+  reglas pendientes descritas en alcance de la Entrega 2.
 
 Las cuentas de cliente y administrador tienen acceso identificado, pero sus
 módulos funcionales todavía están pendientes de integración.
